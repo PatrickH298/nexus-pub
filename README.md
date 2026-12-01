@@ -5,7 +5,7 @@ on Nexus from its inventory (`inventory/host_vars/nexus.yml` in
 [PatrickH298/infra-ansible](https://github.com/PatrickH298/infra-ansible)),
 after the internal Traefik from
 [PatrickH298/traefik-internal](https://github.com/PatrickH298/traefik-internal).
-Nexus's private stacks are in infra-private.
+Nexus's private stacks are in infra-ansible-private.
 
 | Stack | What | Reached at |
 | --- | --- | --- |
@@ -49,10 +49,10 @@ So, for every stack here:
   on Nexus. Nexus backs up its datasets, not `/var/lib/docker`, so a plain
   named volume would hold state no backup sees: `ci/check-compose.sh` refuses
   one.
-- **No secrets here, and no `.env`.** Secrets come from infra-private's vault
-  as files under `/srv/secrets` on Nexus: env files (`env_file`, required), or
-  files the stack reads through a link the inventory places in its
-  `secrets/` (each stack's `secrets/README.md` names them).
+- **No secrets here, and no `.env`.** Secrets come from infra-ansible-private's
+  vault as files under `/srv/secrets` on Nexus: env files (`env_file`,
+  required), or files the stack reads through a link the inventory places in
+  its `secrets/` (each stack's `secrets/README.md` names them).
 - **Traefik's networks:** each routed stack joins `traefik-<app>`, a network
   Traefik shares with it alone and creates itself, from Nexus's networks file
   in infra-ansible (`files/nexus/traefik/compose.override.yaml`). They have no
@@ -72,8 +72,8 @@ So, for every stack here:
 
 ### The vault
 
-Each in infra-private's `inventory/host_vars/nexus/vault.yml`; the inventory
-writes them to `/srv/secrets`:
+Each in infra-ansible-private's `inventory/host_vars/nexus/vault.yml`; the
+inventory writes them to `/srv/secrets`:
 
 | Variable | Stack | What |
 | --- | --- | --- |
