@@ -1,0 +1,100 @@
+services:
+  immich-server:
+    container_name: immich_server
+    image: ghcr.io/immich-app/immich-server:v3
+    volumes:
+      - immich-data:/data
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      - TZ=America/New_York
+      - DB_PASSWORD=REDACTED
+    depends_on:
+      - redis
+      - database
+    extends:
+      file: hwaccel.transcoding.yml
+      service: quicksync
+    restart: unless-stopped
+    networks:
+      - traefik_traefik-immich
+      - immich
+    healthcheck:
+      disable: false
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.immich.loadbalancer.server.port=2283"
+      - "traefik.docker.network=traefik_traefik-immich"
+
+      - "traefik.http.routers.immich.rule=Host(`immich.holderhub.net`)"
+      - "traefik.http.routers.immich.service=immich"
+      - "traefik.http.routers.immich.middlewares=personalallowlist@file"
+      - "traefik.http.routers.immich.entrypoints=websecure"
+
+      - "traefik.http.routers.immich-mtls.rule=Host(`immich.holderhub.net`)"
+      - "traefik.http.routers.immich-mtls.entrypoints=mtls"
+      - "traefik.http.routers.immich-mtls.service=immich"
+  immich-machine-learning:
+    container_name: immich_machine_learning
+    image: ghcr.io/immich-app/immich-machine-learning:v3
+    extends: # uncomment this section for hardware acceleration - see https://docs.immich.app/features/ml-hardware-acceleration
+      file: hwaccel.ml.yml
+      service: openvino # set to one of [armnn, cuda, rocm, openvino, openvino-wsl, rknn] for accelerated inference - use the `-wsl` version for WSL2 where applicable
+    volumes:
+      - model-cache:/cache
+    environment:
+      - TZ=America/New_York
+      - DB_PASSWORD=REDACTED
+    restart: unless-stopped
+    networks:
+      - immich
+    healthcheck:
+      disable: false
+
+  redis:
+    container_name: immich_redis
+    image: docker.io/valkey/valkey:9@sha256:8e8d64b405ce18f41b8e5ee20aa4687a8ed0022d1298f2ce31cdcf3a76e09411
+    healthcheck:
+      test: redis-cli ping || exit 1
+    networks:
+      - immich
+    restart: always
+
+  database:
+    container_name: immich_postgres
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    environment:
+      POSTGRES_PASSWORD: REDACTED
+      POSTGRES_USER: postgres
+      POSTGRES_DB: immich
+      POSTGRES_INITDB_ARGS: '--data-checksums'
+    volumes:
+      - immich-postgress:/var/lib/postgresql/data
+    shm_size: 128mb
+    restart: unless-stopped
+    networks:
+      - immich
+
+volumes:
+  immich-postgress:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/immich/postgress
+  model-cache:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/immich/cache
+  immich-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/immich
+networks:
+  traefik_traefik-immich:
+    external: true
+  immich:
+    driver: bridge

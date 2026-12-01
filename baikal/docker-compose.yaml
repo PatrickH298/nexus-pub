@@ -1,0 +1,42 @@
+services:
+
+  baikal:
+    container_name: baikal
+    image: ghcr.io/aalmenar/baikal:latest
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.baikal.loadbalancer.server.port=80"
+      - "traefik.docker.network=traefik_traefik-baikal"
+
+      - "traefik.http.routers.baikal.rule=Host(`baikal.holderhub.net`)"
+      - "traefik.http.routers.baikal.service=baikal"
+      - "traefik.http.routers.baikal.middlewares=personalallowlist@file"
+      - "traefik.http.routers.baikal.entrypoints=websecure"
+
+      - "traefik.http.routers.baikal-mtls.rule=Host(`baikal.holderhub.net`)"
+      - "traefik.http.routers.baikal-mtls.entrypoints=mtls"
+      - "traefik.http.routers.baikal-mtls.service=baikal"
+    networks:
+      - traefik_traefik-baikal
+    restart: unless-stopped
+    volumes:
+      - baikal-config:/var/www/baikal/config
+      - baikal-data:/var/www/baikal/Specific
+
+volumes:
+  baikal-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/baikal/data
+  baikal-config:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/baikal/config
+
+networks:
+  traefik_traefik-baikal:
+    external: true

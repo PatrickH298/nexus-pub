@@ -1,0 +1,38 @@
+services:
+
+  homeassistant:
+    container_name: ha
+    environment:
+      - TZ=America/New_York
+    image: ghcr.io/home-assistant/home-assistant:stable
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.ha.loadbalancer.server.port=8123"
+      - "traefik.docker.network=traefik_traefik-ha"
+
+      - "traefik.http.routers.ha.rule=Host(`ha.holderhub.net`)"
+      - "traefik.http.routers.ha.service=ha"
+      - "traefik.http.routers.ha.middlewares=haallowlist@file"
+      - "traefik.http.routers.ha.entrypoints=websecure"
+
+      - "traefik.http.routers.ha-mtls.rule=Host(`ha.holderhub.net`)"
+      - "traefik.http.routers.ha-mtls.entrypoints=mtls"
+      - "traefik.http.routers.ha-mtls.service=ha"
+
+    networks:
+      traefik_traefik-ha:
+    restart: unless-stopped
+    volumes:
+      - ha-data:/config
+
+volumes:
+  ha-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/ha/data
+
+networks:
+  traefik_traefik-ha:
+    external: true

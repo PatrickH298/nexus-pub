@@ -1,0 +1,124 @@
+services:
+
+  redis:
+    image: docker.io/library/redis:8
+    restart: unless-stopped
+    container_name: redis
+    volumes:
+      - redis-data:/data
+    networks:
+      - paperless
+
+  postgress:
+    image: docker.io/library/postgres:18
+    restart: unless-stopped
+    container_name: postgres
+    volumes:
+      - postgress-data:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: paperless
+    networks:
+      - paperless
+
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    restart: unless-stopped
+    container_name: paperless
+    depends_on:
+      - postgress
+      - redis
+      - gotenberg
+      - tika
+    volumes:
+      - paperless-data:/usr/src/paperless/data
+      - paperless-media:/usr/src/paperless/media
+      #- ./export:/usr/src/paperless/export
+      #- ./consume:/usr/src/paperless/consume
+    environment:
+      PAPERLESS_REDIS: redis://redis:6379
+      PAPERLESS_DBHOST: postgres
+      PAPERLESS_TIKA_ENABLED: 1
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
+      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+      USERMAP_UID: 6952
+      USERMAP_GID: 6952
+      PAPERLESS_URL: https://paperless.holderhub.net
+      PAPERLESS_ALLOWED_HOSTS: paperless.holderhub.net
+      PAPERLESS_CSRF_TRUSTED_ORIGINS: https://paperless.holderhub.net,https://paperless.holderhub.net:48000
+      PAPERLESS_CORS_ALLOWED_HOSTS: https://paperless.holderhub.net,https://paperless.holderhub.net:48000
+      PAPERLESS_SECRET_KEY: REDACTED
+      PAPERLESS_TIME_ZONE: America/New_York
+      PAPERLESS_OCR_LANGUAGE: eng
+      #Auth settings
+      PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
+      PAPERLESS_SOCIALACCOUNT_PROVIDERS: '{"openid_connect":{"OAUTH_PKCE_ENABLED":true,"APPS":[{"provider_id":"authentik","name":"authentik","client_id":"jpN9qABqjmnVk8CzmeOEQv9kgYtbaCzOxDpUgYYg","secret":"3wgnIcSz47hJX3J9sb8kmwkZ3ZYuUUgI0yaXU18YXZylJvytFFFCK3s1JPSc0AIKpU2r98LtUJiI4ZK8SOloyqU3k2p2l9zM0Kz58zC3y5aUA0eA1WhQsFbpUwNoWg2J","settings":{"server_url":"https://auth.holderhub.net/application/o/paperless/.well-known/openid-configuration","fetch_userinfo":true}}],"SCOPE":["openid","profile","email"]}}'
+      PAPERLESS_LOGOUT_REDIRECT_URL: https://auth.holderhub.net/application/o/paperless/end-session/
+      PAPERLESS_SOCIAL_AUTO_SIGNUP: true
+      PAPERLESS_SOCIALACCOUNT_ALLOW_SIGNUPS: true
+    networks:
+      - paperless
+      - traefik_traefik-paperless
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.paperless.loadbalancer.server.port=8000"
+      - "traefik.docker.network=traefik_traefik-paperless"
+
+      - "traefik.http.routers.paperless.rule=Host(`paperless.holderhub.net`)"
+      - "traefik.http.routers.paperless.service=paperless"
+      - "traefik.http.routers.paperless.middlewares=personalallowlist@file"
+      - "traefik.http.routers.paperless.entrypoints=websecure"
+
+      - "traefik.http.routers.paperless-mtls.rule=Host(`paperless.holderhub.net`)"
+      - "traefik.http.routers.paperless-mtls.entrypoints=mtls"
+      - "traefik.http.routers.paperless-mtls.service=paperless"
+  gotenberg:
+    image: docker.io/gotenberg/gotenberg:8.25
+    restart: unless-stopped
+    container_name: gotenberg
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+      - "--chromium-allow-list=file:///tmp/.*"
+    networks:
+      - paperless
+
+  tika:
+    image: docker.io/apache/tika:latest
+    container_name: tika
+    restart: unless-stopped
+    networks:
+      - paperless
+
+volumes:
+  redis-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/paperless/redis
+  postgress-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/paperless/postgress
+  paperless-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/paperless/data
+  paperless-media:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/paperless/media
+
+networks:
+  traefik_traefik-paperless:
+    external: true
+  paperless:
+    driver: bridge

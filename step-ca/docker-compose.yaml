@@ -1,0 +1,38 @@
+services:
+  step-ca:
+    image: ghcr.io/patrickh298/step-ca-uid:latest
+    container_name: step-ca
+    restart: unless-stopped
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      TZ: America/New_York
+    volumes:
+      - step-ca-data:/home/step
+    networks:
+      - step-ca
+    ports:
+      - "9000:9000"
+    extra_hosts:
+      - "step.holderhub.net:127.0.0.1"
+    healthcheck:
+      test: ["CMD", "step", "ca", "health", "--ca-url", "https://step.holderhub.net:9000", "--root", "/home/step/certs/root_ca.crt"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  step-ca-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data
+
+networks:
+  step-ca:
+    driver: bridge

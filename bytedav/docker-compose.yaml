@@ -1,0 +1,44 @@
+services:
+
+  bytedav:
+    container_name: bytedav
+    image: httpd:alpine
+    user: "4115:2000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.bytedav.loadbalancer.server.port=8080"
+      - "traefik.docker.network=traefik_traefik-bytedav"
+
+      - "traefik.http.routers.bytedav.rule=Host(`bytedav.holderhub.net`)"
+      - "traefik.http.routers.bytedav.service=bytedav"
+      - "traefik.http.routers.bytedav.middlewares=personalallowlist@file"
+      - "traefik.http.routers.bytedav.entrypoints=websecure"
+
+      - "traefik.http.routers.bytedav-mtls.rule=Host(`bytedav.holderhub.net`)"
+      - "traefik.http.routers.bytedav-mtls.entrypoints=mtls"
+      - "traefik.http.routers.bytedav-mtls.service=bytedav"
+
+    networks:
+      - traefik_traefik-bytedav
+    restart: unless-stopped
+    volumes:
+      - bb-media:/data:ro
+      - ./httpd.conf:/usr/local/apache2/conf/httpd.conf:ro
+      - ./htpasswd:/usr/local/apache2/conf/htpasswd:ro
+volumes:
+  bb-media:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/bb-media
+
+networks:
+  traefik_traefik-bytedav:
+    external: true

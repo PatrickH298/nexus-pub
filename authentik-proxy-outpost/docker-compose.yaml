@@ -1,0 +1,16 @@
+services:
+
+  authentikproxyoutpost:
+    container_name: authentik-proxy-outpost
+    environment:
+      AUTHENTIK_HOST: "https://auth.holderhub.net"
+      AUTHENTIK_INSECURE: "false"
+      AUTHENTIK_TOKEN: REDACTED
+    image: ghcr.io/goauthentik/proxy:2026.8
+    networks:
+      - traefik_traefik-authentik
+    restart: unless-stopped
+
+networks:
+  traefik_traefik-authentik:
+    external: true

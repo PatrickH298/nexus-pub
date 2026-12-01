@@ -1,0 +1,44 @@
+services:
+  librespeed:
+    image: lscr.io/linuxserver/librespeed:latest
+    container_name: librespeed
+    environment:
+      - PUID=6128
+      - PGID=6128
+      - TZ=America/New_York
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/backend/empty.php"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.libre.loadbalancer.server.port=80"
+      - "traefik.docker.network=traefik_traefik-librespeed"
+
+      - "traefik.http.routers.libre.rule=Host(`speed.holderhub.net`)"
+      - "traefik.http.routers.libre.service=libre"
+      - "traefik.http.routers.libre.entrypoints=websecure"
+
+      - "traefik.http.routers.libre-mtls.rule=Host(`speed.holderhub.net`)"
+      - "traefik.http.routers.libre-mtls.entrypoints=mtls"
+      - "traefik.http.routers.libre-mtls.service=libre"
+    volumes:
+      - librespeed-config:/config
+    restart: unless-stopped
+    networks:
+      - traefik_traefik-librespeed
+
+networks:
+  traefik_traefik-librespeed:
+    external: true
+
+volumes:
+  librespeed-config:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/librespeed/config

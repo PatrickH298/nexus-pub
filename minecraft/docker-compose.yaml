@@ -1,0 +1,33 @@
+services:
+
+  minecraft:
+    container_name: minecraft
+    tty: true
+    stdin_open: true
+    environment:
+      EULA: "TRUE"
+      TYPE: "AUTO_CURSEFORGE"
+      CF_PAGE_URL: "https://www.curseforge.com/minecraft/modpacks/better-createaeronautics"
+      MEMORY: "16G"
+      ICON: "https://cdn.discordapp.com/icons/1000797595179958272/da2f3067e63ef2a069381d7ba47c8797.webp?size=2048"
+      TZ: "America/New_York"
+    image: itzg/minecraft-server:latest
+    networks:
+      - minecraft
+    ports:
+      - "25565:25565"
+    restart: unless-stopped
+    volumes:
+      - minecraft-data:/data
+
+volumes:
+  minecraft-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/minecraft/data
+
+networks:
+  minecraft:
+    driver: bridge

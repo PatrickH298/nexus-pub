@@ -1,0 +1,24 @@
+services:
+
+  cloudflareddns:
+    container_name: cloudflareddns
+    environment:
+      - API_KEY=REDACTED
+      - ZONE=holderhub.net
+      - SUBDOMAIN=nexus
+      - PROXIED=false
+    image: oznu/cloudflare-ddns:latest
+    network_mode: host
+    restart: unless-stopped
+
+  cloudflareddnsaaaa:
+    container_name: cloudflareddnsaaaa
+    environment:
+      - API_KEY=REDACTED
+      - ZONE=holderhub.net
+      - SUBDOMAIN=nexus
+      - PROXIED=false
+      - RRTYPE=AAAA
+    image: oznu/cloudflare-ddns:latest
+    network_mode: host
+    restart: unless-stopped

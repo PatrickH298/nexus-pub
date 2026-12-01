@@ -1,0 +1,39 @@
+services:
+  gotify:
+    container_name: alert
+    image: gotify/server
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.alert.loadbalancer.server.port=80"
+      - "traefik.docker.network=traefik_traefik-alert"
+
+      - "traefik.http.routers.alert.rule=Host(`alert.holderhub.net`)"
+      - "traefik.http.routers.alert.service=alert"
+      - "traefik.http.routers.alert.middlewares=personalallowlist@file"
+      - "traefik.http.routers.alert.entrypoints=websecure"
+
+      - "traefik.http.routers.alert-mtls.rule=Host(`alert.holderhub.net`)"
+      - "traefik.http.routers.alert-mtls.entrypoints=mtls"
+      - "traefik.http.routers.alert-mtls.service=alert"
+
+    networks:
+      - "traefik_traefik-alert"
+      - "alert-apps"
+    restart: unless-stopped
+    user: '5945:5945'
+    volumes:
+      - "alert-data:/app/data"
+
+volumes:
+  alert-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/alert/data
+
+networks:
+  traefik_traefik-alert:
+    external: true
+  alert-apps:
+    driver: bridge
