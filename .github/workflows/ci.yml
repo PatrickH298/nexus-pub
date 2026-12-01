@@ -74,6 +74,7 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+      packages: read # authenticated pulls from GHCR (below)
     strategy:
       fail-fast: false
       matrix:
@@ -95,10 +96,24 @@ jobs:
         with:
           persist-credentials: false
 
+      # GHCR refuses anonymous pulls of popular images (Immich's) from the
+      # addresses runners share ("toomanyrequests"); signed in with the job's
+      # own read-only token, the pulls go through. As root: the smoke test runs
+      # Compose as root, as Ansible does on Nexus.
+      - name: Sign in to GHCR
+        run: echo "$TOKEN" | sudo docker login ghcr.io --username "$ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+
       - name: Run ci/smoke-test.sh
         run: ci/smoke-test.sh "$STACK"
         env:
           STACK: ${{ matrix.stack }}
+
+      - name: Sign out of GHCR
+        if: always()
+        run: sudo docker logout ghcr.io
 
   smoke:
     # The one required check for every stack's smoke test.
