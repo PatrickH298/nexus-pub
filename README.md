@@ -123,8 +123,6 @@ Afterwards:
 - **The old Traefik networks** (`traefik_traefik-<app>`) are unused once
   traefik-internal runs: remove them (traefik-internal's
   `docs/deploying.md`).
-- **step-ca:** once the workflow has published a version tag, move the stack
-  from `latest@sha256:...` to it, so Renovate follows step-ca's versions.
 - **This repository's `develop` branch** still holds a secret in its history
   (Paperless's old client secret, revoked): delete the branch.
 
@@ -137,8 +135,8 @@ approval on the dependency dashboard.
 
 - **Images with no version tag for what Nexus runs** are pinned by digest on
   their moving tag (`latest`, or `main` for ip-valet): Baïkal, LibreSpeed,
-  cloudflare-ddns, the Minecraft server, ip-valet, and step-ca until its first
-  version tag. Each new digest is a pull request.
+  cloudflare-ddns, the Minecraft server and ip-valet. Each new digest is a
+  pull request.
 - **Immich's server and machine learning** move together; its database image
   only by hand, with Immich's release notes.
 - **Postgres** never jumps a major version: that needs a dump and restore.

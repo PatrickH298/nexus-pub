@@ -3,16 +3,16 @@
 # certificates Traefik's mtls entry point accepts.
 #
 # The image is this directory's Dockerfile, published to GHCR by
-# .github/workflows/step-ca-image.yml. Pinned to the digest of the image built
-# by hand before that workflow; once it publishes a version tag, Renovate
-# moves this to it.
+# .github/workflows/step-ca-image.yml, tagged with step-ca's version. When a
+# new release reaches the Dockerfile and the workflow publishes it, Renovate
+# proposes it here.
 #
 # State: the CA's keys, certificates and configuration, on the stack's
 # dataset, nvmepool/encrypted-parent/docker-volumes/step-ca, owned by 1000.
 
 services:
   step-ca:
-    image: ghcr.io/patrickh298/step-ca-uid:latest@sha256:7f22d39c26e7da02021ee83b1c8ea75f9d5c0f4696bd643cf23af8b34736ce52
+    image: ghcr.io/patrickh298/step-ca-uid:0.30.2@sha256:dce56d55de2ff58ebe60ff5d18b35f18453a6615c7222cccc03fc00493910644
     restart: unless-stopped
     user: "1000:1000"
     security_opt:
