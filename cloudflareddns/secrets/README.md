@@ -8,5 +8,5 @@ link in this directory:
   Nexus's DDNS only: Zone / Zone / Read and Zone / DNS / Edit on
   holderhub.net.
 
-Vault variable: `vault_cloudflare_ddns_token` (infra-private,
+Vault variable: `vault_cloudflare_ddns_token` (infra-ansible-private,
 `inventory/host_vars/nexus/vault.yml`).

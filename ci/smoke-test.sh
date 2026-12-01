@@ -182,8 +182,18 @@ deploy() { # <stack>
 }
 
 up() { # <stack>
-  local stack=$1 start=$SECONDS timeout=${wait_timeout[$1]:-300}
-  if [ "${SKIP_PULL:-}" != 1 ]; then compose "$stack" pull --quiet; fi
+  local stack=$1 start=$SECONDS timeout=${wait_timeout[$1]:-300} attempt
+  if [ "${SKIP_PULL:-}" != 1 ]; then
+    # Registries rate-limit the addresses CI runners share (GHCR answers
+    # "toomanyrequests"): a failed pull is tried again after a pause, so a
+    # stack fails only when its images cannot be had.
+    for attempt in 1 2 3 4; do
+      if compose "$stack" pull --quiet; then break; fi
+      if [ "$attempt" = 4 ]; then fail "$stack: its images could not be pulled"; return 1; fi
+      echo "pull failed (attempt $attempt of 4); trying again in $((attempt * 60)) s"
+      sleep $((attempt * 60))
+    done
+  fi
   if compose "$stack" up --detach --wait --wait-timeout "$timeout" --remove-orphans --quiet-pull; then
     ok "$stack: up and healthy in $((SECONDS - start)) s"
   else

@@ -12,14 +12,14 @@ infra-ansible's stacks role
 `roles/stacks/`) from Nexus's inventory, each entry naming its directory with
 `path` and its ZFS datasets. The internal Traefik in front of them is
 [PatrickH298/traefik-internal](https://github.com/PatrickH298/traefik-internal).
-Nexus's private stacks live in infra-private: never name them here.
+Nexus's private stacks live in infra-ansible-private: never name them here.
 
 ## Rules that must not break
 
 - **This repository is public.** No secrets, no `.env`, no per-host files in
   git. `.gitignore` covers the paths the inventory places; keep it that way.
-  Secrets are files infra-ansible writes from infra-private's vault under
-  `/srv/secrets`, read through `env_file` or a link in the stack's
+  Secrets are files infra-ansible writes from infra-ansible-private's vault
+  under `/srv/secrets`, read through `env_file` or a link in the stack's
   `secrets/`. A value with `$` goes in a file, never an env file: Compose
   interpolates env files.
 - **Data lives on datasets, at these paths.** Every named volume binds into
