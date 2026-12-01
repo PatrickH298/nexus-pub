@@ -10,4 +10,4 @@ links in this directory, each to a file it writes from the vault under
 | `unifi_worker_key` | `vault_ipvalet_unifi_worker_key` | The UniFi worker's key, from its page in the dashboard |
 | `unifi_controller_key` | `vault_ipvalet_unifi_controller_key` | A UniFi Network API key for the router, for this worker only |
 
-The vault is infra-ansible-private's `inventory/host_vars/nexus/vault.yml`.
+The vault is infra-private's `inventory/host_vars/nexus/vault.yml`.
