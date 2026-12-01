@@ -1,0 +1,132 @@
+# ipvalet: ip-valet's admin dashboard at ipvalet-admin.holderhub.net, and its
+# UniFi worker, which keeps the router's ipvalet-ipv4 and ipvalet-ipv6 lists
+# (the addresses allowed through to Nexus's 443) in step with the API on
+# Bytebandit. Both reach the API, ipvalet-api.holderhub.net, with mutual TLS:
+# their client certificates are in the certs volumes, on the stack's dataset.
+# Every setting: ip-valet's deploy/README.md.
+#
+# Their keys come from the vault: infra-ansible writes each to
+# /srv/secrets/ipvalet/<name>, owned by 65532 (the images' user) with mode
+# 0400, and places secrets/<name> here as a link to it. The images read them
+# through their *_FILE settings.
+#
+# ip-valet publishes no releases yet: the images follow its main branch, and
+# Renovate proposes each new digest for review.
+
+services:
+  dashboard:
+    image: ghcr.io/patrickh298/ip-valet-dashboard:main@sha256:00b52244032d810472a148e7944b643ffa1dbda081d8c20a95045c5c8e54fd7d
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      IPVALET_DASHBOARD_API_URL: https://ipvalet-api.holderhub.net
+      IPVALET_DASHBOARD_API_KEY_FILE: /run/secrets/dashboard_api_key
+      # Mutual TLS to the API: this dashboard's certificate and key.
+      IPVALET_DASHBOARD_API_CLIENT_CERT_FILE: /certs/admin-dash.pem
+      IPVALET_DASHBOARD_API_CLIENT_KEY_FILE: /certs/admin-dash.key
+      # Believe X-Forwarded-For from Traefik alone: its fixed address on
+      # traefik-ipvalet (Nexus's networks file in infra-ansible). Sign-in
+      # limits count failures per client network.
+      IPVALET_DASHBOARD_TRUSTED_PROXIES: 172.18.201.2
+      IPVALET_DASHBOARD_TIMEZONE: America/New_York
+    secrets:
+      - dashboard_api_key
+    # Health: the image's own check.
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.ipvalet-admin.loadbalancer.server.port=8090
+      - traefik.docker.network=traefik-ipvalet
+
+      - traefik.http.routers.ipvalet-admin.rule=Host(`ipvalet-admin.holderhub.net`)
+      - traefik.http.routers.ipvalet-admin.service=ipvalet-admin
+      - traefik.http.routers.ipvalet-admin.middlewares=authentik@file,personalallowlist@file
+      - traefik.http.routers.ipvalet-admin.entrypoints=websecure
+
+      - traefik.http.routers.ipvalet-admin-mtls.rule=Host(`ipvalet-admin.holderhub.net`)
+      - traefik.http.routers.ipvalet-admin-mtls.entrypoints=mtls
+      - traefik.http.routers.ipvalet-admin-mtls.middlewares=authentik@file
+      - traefik.http.routers.ipvalet-admin-mtls.service=ipvalet-admin
+    networks:
+      # Its way out, to the API.
+      default: {}
+      traefik-ipvalet: {}
+    volumes:
+      # The dashboard's own sign-in.
+      - dashboard-data:/data
+      - dashboard-certs:/certs:ro
+
+  unifi:
+    image: ghcr.io/patrickh298/ip-valet-unifi:main@sha256:f22d0af4a7eabf76f10c90051a0434b4d23d13b02a36288cb9f08a8125f2d527
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      IPVALET_UNIFI_API_URL: https://ipvalet-api.holderhub.net
+      IPVALET_UNIFI_API_KEY_FILE: /run/secrets/unifi_worker_key
+      # The router's UniFi Network integration API, and a key for it.
+      IPVALET_UNIFI_CONTROLLER_URL: https://10.10.10.1/proxy/network/integration
+      IPVALET_UNIFI_CONTROLLER_KEY_FILE: /run/secrets/unifi_controller_key
+      # Every address authentik's users sign in from goes into these lists.
+      IPVALET_UNIFI_RULE_USER: realm=authentik ipv4_list=ipvalet-ipv4 ipv6_list=ipvalet-ipv6
+      # The router's own certificate is self-signed.
+      IPVALET_UNIFI_VERIFY_TLS: "false"
+      # Mutual TLS to the API: this worker's certificate and key.
+      IPVALET_UNIFI_API_CLIENT_CERT_FILE: /certs/unifi-worker.pem
+      IPVALET_UNIFI_API_CLIENT_KEY_FILE: /certs/unifi-worker.key
+    secrets:
+      - unifi_worker_key
+      - unifi_controller_key
+    # Health: the image's own check (a sync succeeded recently).
+    networks:
+      - ipvalet-unifi
+    volumes:
+      # The cached desired state, so entries expire on time while the API is
+      # down.
+      - unifi-data:/data
+      - unifi-certs:/certs:ro
+
+secrets:
+  dashboard_api_key:
+    file: ./secrets/dashboard_api_key
+  unifi_worker_key:
+    file: ./secrets/unifi_worker_key
+  unifi_controller_key:
+    file: ./secrets/unifi_controller_key
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-ipvalet:
+    external: true
+    name: traefik-ipvalet
+  # The worker's way out, to the API and the router.
+  ipvalet-unifi:
+
+volumes:
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/ipvalet.
+  dashboard-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/ipvalet/dashboard-data
+  dashboard-certs:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/ipvalet/dashboard-certs
+  unifi-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/ipvalet/unifi-data
+  unifi-certs:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/ipvalet/unifi-certs

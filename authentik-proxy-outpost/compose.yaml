@@ -1,0 +1,34 @@
+# authentik-proxy-outpost: authentik's proxy outpost, behind Traefik's
+# authentik@file middleware (forward auth). Traefik asks it at
+# http://authentik-proxy-outpost:9000 (AUTHENTIK_OUTPOST_URL in Nexus's
+# inventory): the alias below keeps that name.
+#
+# Its version follows authentik itself (PatrickH298/authentik-server, on the
+# authentik VM): never newer than the server it talks to.
+#
+# Its token comes from the vault: /srv/secrets/authentik-proxy-outpost.env,
+# AUTHENTIK_TOKEN=..., written by infra-ansible.
+
+services:
+  authentikproxyoutpost:
+    image: ghcr.io/goauthentik/proxy:2026.8.7@sha256:fb5173f4f41add451f20b65490248ddaebea70ff0b552ec7b2520ebfdaf61d36
+    restart: unless-stopped
+    environment:
+      AUTHENTIK_HOST: "https://auth.holderhub.net"
+      AUTHENTIK_INSECURE: "false"
+    env_file:
+      - path: /srv/secrets/authentik-proxy-outpost.env
+        required: true
+    # Health: the image's own check (/authentik healthcheck proxy).
+    networks:
+      # Its way out, to auth.holderhub.net.
+      default: {}
+      traefik-authentik:
+        aliases:
+          - authentik-proxy-outpost
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-authentik:
+    external: true
+    name: traefik-authentik

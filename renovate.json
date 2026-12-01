@@ -1,0 +1,81 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Images are pinned by tag and digest; Renovate keeps both current. No image update merges itself: each is a pull request to review, one per stack, and major updates wait for approval on the dependency dashboard first. CI-only tooling (GitHub Actions, the lint tools) merges itself once CI passes. A merged update reaches Nexus at the next daily run or sync.",
+  "extends": [
+    "config:best-practices"
+  ],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "labels": ["dependencies"],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "rebaseWhen": "behind-base-branch",
+  "automerge": false,
+  "pip_requirements": {
+    "enabled": false
+  },
+  "pip-compile": {
+    "managerFilePatterns": ["/^ci/requirements\\.txt$/"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The curl image ci/smoke-test.sh checks the stacks with",
+      "managerFilePatterns": ["/^ci/smoke-test\\.sh$/"],
+      "matchStrings": ["curl_image=(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One pull request per stack: the stack's directory is in the branch name and the title, so updates to two stacks never share a pull request, even for the same image",
+      "matchManagers": ["docker-compose", "dockerfile"],
+      "additionalBranchPrefix": "{{parentDir}}-",
+      "commitMessageSuffix": "({{parentDir}})"
+    },
+    {
+      "description": "Major updates are only proposed once approved on the dependency dashboard",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Immich's server and machine learning run one version: one pull request for both",
+      "matchPackageNames": ["ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/immich-machine-learning"],
+      "groupName": "Immich"
+    },
+    {
+      "description": "Immich's database image changes only with Immich's release notes, by hand",
+      "matchPackageNames": ["ghcr.io/immich-app/postgres"],
+      "enabled": false
+    },
+    {
+      "description": "A PostgreSQL major upgrade needs a dump and restore; it can never be a plain image bump",
+      "matchPackageNames": ["postgres", "docker.io/library/postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The authentik outpost follows authentik itself (PatrickH298/authentik-server): patches for the running release line apart from the next line. Merge authentik-server's update first: the outpost must never be newer than the server",
+      "matchPackageNames": ["ghcr.io/goauthentik/proxy"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "CI-only tooling cannot affect Nexus: one pull request for all of it, which merges itself once the required checks pass; a major update waits for a review",
+      "matchManagers": ["github-actions", "pip-compile"],
+      "groupName": "CI tooling"
+    },
+    {
+      "description": "CI tooling merges itself, major updates excepted",
+      "matchManagers": ["github-actions", "pip-compile"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "automerge": true
+    },
+    {
+      "description": "The curl image in the smoke test is CI-only too",
+      "matchFileNames": ["ci/**"],
+      "groupName": "CI tooling",
+      "automerge": true
+    }
+  ]
+}

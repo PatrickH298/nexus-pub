@@ -1,0 +1,51 @@
+# step-ca: the holderhub certificate authority (Smallstep step-ca) at
+# https://step.holderhub.net:9000, for the LAN only. It issues the client
+# certificates Traefik's mtls entry point accepts.
+#
+# The image is this directory's Dockerfile, published to GHCR by
+# .github/workflows/step-ca-image.yml. Pinned to the digest of the image built
+# by hand before that workflow; once it publishes a version tag, Renovate
+# moves this to it.
+#
+# State: the CA's keys, certificates and configuration, on the stack's
+# dataset, nvmepool/encrypted-parent/docker-volumes/step-ca, owned by 1000.
+
+services:
+  step-ca:
+    image: ghcr.io/patrickh298/step-ca-uid:latest@sha256:7f22d39c26e7da02021ee83b1c8ea75f9d5c0f4696bd643cf23af8b34736ce52
+    restart: unless-stopped
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      TZ: America/New_York
+    volumes:
+      - step-ca-data:/home/step
+    networks:
+      - step-ca
+    ports:
+      - "9000:9000"
+    # The health check asks the CA by its own name, and checks the answer
+    # against its root certificate.
+    extra_hosts:
+      - "step.holderhub.net:127.0.0.1"
+    healthcheck:
+      test: ["CMD", "step", "ca", "health", "--ca-url", "https://step.holderhub.net:9000", "--root", "/home/step/certs/root_ca.crt"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+      start_interval: 2s
+
+volumes:
+  step-ca-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data
+
+networks:
+  step-ca:

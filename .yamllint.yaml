@@ -1,0 +1,16 @@
+extends: default
+
+# Immich's own files, kept as Immich ships them so updates are a copy.
+ignore: |
+  immich/hwaccel.ml.yml
+  immich/hwaccel.transcoding.yml
+
+rules:
+  document-start: disable
+  line-length:
+    max: 160
+  comments:
+    min-spaces-from-content: 1
+  # GitHub Actions uses `on:` as a key.
+  truthy:
+    check-keys: false

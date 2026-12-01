@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Static checks of every stack in this repository, run by CI on every change.
+# Takes seconds and starts nothing. A stack is a directory with a compose file
+# (compose.yaml or compose.yml); a new one is checked without changes here.
+#
+# Each stack must keep the rules of infra-ansible's "Compose Stacks"
+# checklist (pinned images, no build, no container_name, a health check on
+# every long-running service, quick stops, no anonymous volumes...), plus what
+# Nexus relies on: every named volume bound into the stack's own dataset (or a
+# shared one listed below), never a dataset path created by Docker, secrets
+# only from /srv/secrets, and the networks Traefik shares.
+# ci/smoke-test.sh checks the running containers.
+# The filters below are jq programs: their $names are jq variables.
+# shellcheck disable=SC2016
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+status=0
+ok()   { printf 'ok:   %s\n' "$*"; }
+fail() { printf 'FAIL: %s\n' "$*"; status=1; }
+
+# Services whose health check is the image's own HEALTHCHECK, which compose
+# config does not show. ci/smoke-test.sh checks that each reports healthy.
+image_healthcheck=(
+  alert/gotify
+  authentik-proxy-outpost/authentikproxyoutpost
+  immich/immich-server
+  immich/immich-machine-learning
+  immich/database
+  ipvalet/dashboard
+  ipvalet/unifi
+  minecraft/minecraft
+  paperless/webserver
+  vaultwarden/vaultwarden
+)
+
+# Datasets several stacks use, made by hand: a stack may bind into them
+# besides its own. Mountpoints.
+shared_datasets=(/mnt/hddpool/encrypted-parent/bb-media)
+
+mapfile -t stacks < <(find . -mindepth 2 -maxdepth 2 \( -name compose.yaml -o -name compose.yml \) \
+  -not -path './ci/*' -printf '%h\n' | sed 's|^\./||' | sort)
+if [ "${#stacks[@]}" -eq 0 ]; then
+  fail "no stacks found"
+  exit 1
+fi
+
+image_hc_json=$(printf '%s\n' "${image_healthcheck[@]}" | jq -R . | jq -s .)
+
+# Each stack is checked in a copy whose /srv/secrets paths point into a
+# scratch directory holding empty env files: Compose insists the env files
+# exist, and they exist only on Nexus.
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+shared_json=$(printf '%s\n' "${shared_datasets[@]}" | jq -R . | jq -s .)
+
+check() { # <stack> <what must hold> <jq filter printing each offender>
+  local stack=$1 what=$2 filter=$3 offenders
+  offenders=$(jq -r --arg stack "$stack" --arg dir "$copy" --arg secrets "$scratch/srv-secrets/" \
+    --argjson image_hc "$image_hc_json" --argjson shared "$shared_json" \
+    "$filter" <<<"$config")
+  if [ -n "$offenders" ]; then
+    fail "$stack: $what. Offending:"
+    while IFS= read -r line; do printf '        %s\n' "$line"; done <<<"$offenders"
+  else
+    ok "$stack: $what"
+  fi
+}
+
+# One-shot services: some service waits for them to finish.
+oneshot='([.services | to_entries[] | .value.depends_on // {} | to_entries[]
+          | select(.value.condition == "service_completed_successfully") | .key] | unique)'
+
+for stack in "${stacks[@]}"; do
+  compose_file=$(find "$stack" -maxdepth 1 \( -name compose.yaml -o -name compose.yml \) | head -n1)
+  copy=$scratch/stacks/$stack
+  mkdir -p "$copy"
+  cp -R "$stack/." "$copy/"
+  sed -i "s|/srv/secrets/|$scratch/srv-secrets/|g" "$copy/$(basename "$compose_file")"
+  while IFS= read -r env_file; do
+    mkdir -p "$(dirname "$env_file")"; : >"$env_file"
+  done < <(grep -oE "path:[[:space:]]*$scratch/srv-secrets/[A-Za-z0-9._/-]+" "$copy/$(basename "$compose_file")" \
+             | sed -E 's/^path:[[:space:]]*//' || true)
+  compose=(env DOCKER_GID=999 docker compose --project-directory "$copy" --project-name "$stack"
+           -f "$copy/$(basename "$compose_file")")
+
+  if ! "${compose[@]}" config --quiet 2>/dev/null; then
+    fail "$stack: invalid compose file"
+    "${compose[@]}" config --quiet || true
+    continue
+  fi
+  ok "$stack: valid compose file"
+
+  if grep -qE '^name:' "$compose_file"; then
+    fail "$stack: a project name is set (the inventory's stack name is the project name)"
+  else
+    ok "$stack: no project name (the inventory's stack name is the project name)"
+  fi
+
+  config=$("${compose[@]}" config --format json)
+
+  check "$stack" "every image pinned by tag and digest" \
+    '.services | to_entries[] | select(.value.image | test("^[^@$]+:[^@$]+@sha256:[0-9a-f]{64}$") | not) | "\(.key): \(.value.image)"'
+  check "$stack" "no build: images are pulled before the stop, a build would happen during it" \
+    '.services | to_entries[] | select(.value.build) | .key'
+  check "$stack" "no container_name: containers are <stack>-<service>-1" \
+    '.services | to_entries[] | select(.value.container_name) | .key'
+  check "$stack" "one-shot services exit and are waited for (restart \"no\")" \
+    "$oneshot"' as $o | .services | to_entries[] | select((.key | IN($o[])) and .value.restart != "no") | .key'
+  check "$stack" "long-running services restart unless-stopped" \
+    "$oneshot"' as $o | .services | to_entries[] | select((.key | IN($o[]) | not) and .value.restart != "unless-stopped") | .key'
+  check "$stack" "a health check on every long-running service (or the image's, listed in this script)" \
+    "$oneshot"' as $o | .services | to_entries[]
+       | select((.key | IN($o[]) | not) and (("\($stack)/\(.key)") | IN($image_hc[]) | not)
+                and ((.value.healthcheck // {}) | (.test == null or .disable == true))) | .key'
+  check "$stack" "no image health check switched off" \
+    '.services | to_entries[] | select(.value.healthcheck.disable == true) | .key'
+  check "$stack" "every service stops well within 120 seconds of SIGTERM" \
+    '.services | to_entries[] | select(((.value.stop_grace_period // "10s") | capture("^((?<m>[0-9]+)m)?((?<s>[0-9]+)s)?$")
+       | ((.m // "0" | tonumber) * 60 + (.s // "0" | tonumber))) > 60) | .key'
+  check "$stack" "no anonymous volumes (each daily run would start them empty)" \
+    '.services | to_entries[] | .key as $svc | .value.volumes[]? | select(.type == "volume" and ((.source // "") == "")) | "\($svc): \(.target)"'
+  check "$stack" "named volumes are declared at the top level" \
+    '(.volumes // {} | keys) as $v | .services | to_entries[] | .key as $svc | .value.volumes[]?
+       | select(.type == "volume" and .source != null and (.source | IN($v[]) | not)) | "\($svc): \(.source)"'
+  # Nexus backs up its datasets, not /var/lib/docker: a plain named volume
+  # would hold state no backup sees.
+  check "$stack" "every named volume binds into the stack's own dataset, or a shared one listed here" \
+    '.volumes // {} | to_entries[] | .key as $v | .value.driver_opts.device as $dev
+       | select(.value.driver_opts.type != "none" or .value.driver_opts.o != "bind" or ($dev == null)
+           or (($dev | startswith("/mnt/nvmepool/encrypted-parent/docker-volumes/\($stack)/"))
+               or ($dev == "/mnt/hddpool/encrypted-parent/group-replicated/\($stack)")
+               or ($dev | startswith("/mnt/hddpool/encrypted-parent/group-replicated/\($stack)/"))
+               or ($dev | IN($shared[]))
+               or any($shared[]; . as $s | $dev | startswith($s + "/")) | not))
+       | "\($v): \($dev // "not a bind")"'
+  # The short syntax creates a missing path, and so does create_host_path:
+  # true. Compose prints both the same as the long syntax without it, so the
+  # file itself is read.
+  offenders=$(grep -nE '^[[:space:]]*-[[:space:]]*["'"'"']?/mnt/|create_host_path:[[:space:]]*true' "$compose_file" || true)
+  if [ -n "$offenders" ]; then
+    fail "$stack: a bind creates a missing path on a dataset (/mnt): use the long syntax, without create_host_path. Offending:"
+    while IFS= read -r line; do printf '        %s\n' "$line"; done <<<"$offenders"
+  else
+    ok "$stack: no bind creates a missing path on a dataset (/mnt)"
+  fi
+  # Compose prints a relative bind as an absolute path in the stack's
+  # directory.
+  check "$stack" "no state in the stack's directory, which every deployment rewrites (read-only binds from it only)" \
+    '.services | to_entries[] | .key as $svc | .value.volumes[]?
+       | select(.type == "bind" and ((.source // "") | startswith($dir + "/")) and .read_only != true) | "\($svc): \(.source)"'
+  # Compose prints required: true, the default, as nothing.
+  check "$stack" "env files only from /srv/secrets, which infra-ansible writes, and required" \
+    '.services | to_entries[] | .key as $svc | .value.env_file[]?
+       | select((.path | startswith($secrets) | not) or .required == false) | "\($svc): \(.path | sub($secrets; "/srv/secrets/"))"'
+  # traefik.docker.network holds a network's name; a service lists networks by
+  # key. With a name the container is not on, Traefik picks a network itself:
+  # a 502 or 504 on a container with several.
+  check "$stack" "Traefik's network is named in traefik.docker.network, and the service is on it" \
+    '. as $c | .services | to_entries[] | select(.value.labels["traefik.enable"] == "true")
+       | .key as $svc | .value.labels["traefik.docker.network"] as $net
+       | [(.value.networks // {}) | keys[] | $c.networks[.].name] as $names
+       | select($net == null or ($names | index($net) | not))
+       | "\($svc): traefik.docker.network=\($net // "unset"), on \($names | join(", "))"'
+  check "$stack" "Traefik's networks are external, named traefik-<app>: Traefik's stack creates them" \
+    '[.services[] | select(.labels["traefik.enable"] == "true") | .labels["traefik.docker.network"] // empty] as $nets
+       | .networks // {} | to_entries[] | select(.value.name | IN($nets[]))
+       | select(.value.external != true or (.value.name | startswith("traefik-") | not)) | .key'
+  check "$stack" "no published port for what Traefik serves (it would bypass TLS and the allowlists)" \
+    '.services | to_entries[] | select(.value.labels["traefik.enable"] == "true") | .key as $svc
+       | [.value.labels | to_entries[] | select(.key | test("^traefik\\.http\\.services\\..*\\.loadbalancer\\.server\\.port$")) | .value] as $served
+       | .value.ports[]? | select((.target | tostring) | IN($served[])) | "\($svc): \(.published // "")->\(.target)"'
+done
+
+if [ "$status" -ne 0 ]; then
+  printf '\nchecks failed\n'
+fi
+exit "$status"
