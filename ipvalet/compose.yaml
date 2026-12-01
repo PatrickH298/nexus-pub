@@ -1,194 +1,111 @@
+# ipvalet: ip-valet's admin dashboard at ipvalet-admin.holderhub.net, and its
+# UniFi worker, which keeps the router's ipvalet-ipv4 and ipvalet-ipv6 lists
+# (the addresses allowed through to Nexus's 443) in step with the API on
+# Bytebandit. Both reach the API, ipvalet-api.holderhub.net, with mutual TLS:
+# their client certificates are in the certs volumes, on the stack's dataset.
+# Every setting: ip-valet's deploy/README.md.
+#
+# Their keys come from the vault: infra-ansible writes each to
+# /srv/secrets/ipvalet/<name>, owned by 65532 (the images' user) with mode
+# 0400, and places secrets/<name> here as a link to it. The images read them
+# through their *_FILE settings.
+#
+# ip-valet publishes no releases yet: the images follow its main branch, and
+# Renovate proposes each new digest for review.
+
 services:
   dashboard:
-    image: ghcr.io/patrickh298/ip-valet-dashboard:main # built from main; pin a release tag once there is one
+    image: ghcr.io/patrickh298/ip-valet-dashboard:main@sha256:00b52244032d810472a148e7944b643ffa1dbda081d8c20a95045c5c8e54fd7d
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    # The user the dashboard runs as, as uid:gid; set both numbers. Default:
-    # the image's non-root user, 65532:65532. Any user can write to a new
-    # named volume; with a host folder instead, make this user its owner.
-    # Before changing it on a volume already in use, see deploy/README.md.
-    # user: "65532:65532"
     environment:
-      # (required) URL of the API server. A reverse proxy in between must let
-      # the dashboard reach /v1/admin/.
       IPVALET_DASHBOARD_API_URL: https://ipvalet-api.holderhub.net
-      # (required, secret) The admin key the dashboard uses for every API call.
-      # Create one with `ipvalet-api create-admin-key` (see deploy/README.md)
-      # and paste it here; the dashboard does not start without it.
-      IPVALET_DASHBOARD_API_KEY: REDACTED
-      # IPVALET_DASHBOARD_API_KEY_FILE: /run/secrets/dashboard_api_key
-
-      # ---- Optional; the values shown are the defaults ----
-      # Address the dashboard listens on (plain HTTP).
-      # IPVALET_DASHBOARD_LISTEN_ADDR: ":8090"
-      # Timeout for each call to the API server.
-      # IPVALET_DASHBOARD_API_TIMEOUT: 10s
-      # Mutual TLS to the API, for an ingress in front of it that requires
-      # a client certificate (the API URL must then be https://): this
-      # dashboard's certificate and key, and the CA certificates that sign the
-      # ingress's own certificate when the system's do not (a CA may also be
-      # set alone). PEM, inline or as files. Files are reloaded when they
-      # change, so certificates renew without a restart; mount the directory
-      # that holds them (see volumes below), not the files themselves.
+      IPVALET_DASHBOARD_API_KEY_FILE: /run/secrets/dashboard_api_key
+      # Mutual TLS to the API: this dashboard's certificate and key.
       IPVALET_DASHBOARD_API_CLIENT_CERT_FILE: /certs/admin-dash.pem
-      # (secret) The certificate's private key.
       IPVALET_DASHBOARD_API_CLIENT_KEY_FILE: /certs/admin-dash.key
-      #IPVALET_DASHBOARD_API_CA_FILE: /certs/ipvalet.pem
-      # Writable directory that holds the dashboard's login (login.json).
-      # IPVALET_DASHBOARD_DATA_DIR: /data
-      # When session cookies are marked Secure: auto (when the browser reached
-      # the dashboard over HTTPS), true (always; browsers then keep them only
-      # over HTTPS and on localhost) or false (never).
-      # IPVALET_DASHBOARD_SECURE_COOKIES: auto
-      # Idle time that ends a sign-in session.
-      # IPVALET_DASHBOARD_SESSION_IDLE: 3h
-      # Longest a sign-in session lasts.
-      # IPVALET_DASHBOARD_SESSION_MAX: 12h
-      # Failed sign-ins allowed per client network per minute; 0 turns it off.
-      # IPVALET_DASHBOARD_LOGIN_FAILURES_PER_MINUTE: "10"
-      # Peers whose X-Forwarded-For and X-Forwarded-Proto headers are believed:
-      # * (every peer), none, or a comma-separated list of IPs and CIDR prefixes.
-      # IPVALET_DASHBOARD_TRUSTED_PROXIES: "*"
-      # IANA time zone for the times pages show.
+      # Believe X-Forwarded-For from Traefik alone: its fixed address on
+      # traefik-ipvalet (Nexus's networks file in infra-ansible). Sign-in
+      # limits count failures per client network.
+      IPVALET_DASHBOARD_TRUSTED_PROXIES: 172.18.201.2
       IPVALET_DASHBOARD_TIMEZONE: America/New_York
-      # How long shutdown waits for requests in flight.
-      # IPVALET_DASHBOARD_SHUTDOWN_TIMEOUT: 15s
-      # Log level: debug, info, warn or error.
-      # IPVALET_DASHBOARD_LOG_LEVEL: info
-    # secrets: [dashboard_api_key]
-    volumes:
-      # The login (admin / admin until you change it on first sign-in).
-      - dashboard-data:/data
-      # Client certificate and CA for mutual TLS to the API (see above).
-      - dashboard-certs:/certs:ro
-    #ports:
-      #- "8090:8090" # dashboard
-    networks:
-      - traefik_traefik-ipvalet
+    secrets:
+      - dashboard_api_key
+    # Health: the image's own check.
     labels:
-      - "traefik.enable=true"
-      - "traefik.http.services.ipvalet-admin.loadbalancer.server.port=8090"
-      - "traefik.docker.network=traefik_traefik-ipvalet"
+      - traefik.enable=true
+      - traefik.http.services.ipvalet-admin.loadbalancer.server.port=8090
+      - traefik.docker.network=traefik-ipvalet
 
-      - "traefik.http.routers.ipvalet-admin.rule=Host(`ipvalet-admin.holderhub.net`)"
-      - "traefik.http.routers.ipvalet-admin.service=ipvalet-admin"
-      - "traefik.http.routers.ipvalet-admin.middlewares=authentik@file,personalallowlist@file"
-      - "traefik.http.routers.ipvalet-admin.entrypoints=websecure"
+      - traefik.http.routers.ipvalet-admin.rule=Host(`ipvalet-admin.holderhub.net`)
+      - traefik.http.routers.ipvalet-admin.service=ipvalet-admin
+      - traefik.http.routers.ipvalet-admin.middlewares=authentik@file,personalallowlist@file
+      - traefik.http.routers.ipvalet-admin.entrypoints=websecure
 
-      - "traefik.http.routers.ipvalet-admin-mtls.rule=Host(`ipvalet-admin.holderhub.net`)"
-      - "traefik.http.routers.ipvalet-admin-mtls.entrypoints=mtls"
-      - "traefik.http.routers.ipvalet-admin-mtls.middlewares=authentik@file"
-      - "traefik.http.routers.ipvalet-admin-mtls.service=ipvalet-admin"
+      - traefik.http.routers.ipvalet-admin-mtls.rule=Host(`ipvalet-admin.holderhub.net`)
+      - traefik.http.routers.ipvalet-admin-mtls.entrypoints=mtls
+      - traefik.http.routers.ipvalet-admin-mtls.middlewares=authentik@file
+      - traefik.http.routers.ipvalet-admin-mtls.service=ipvalet-admin
+    networks:
+      # Its way out, to the API.
+      default: {}
+      traefik-ipvalet: {}
+    volumes:
+      # The dashboard's own sign-in.
+      - dashboard-data:/data
+      - dashboard-certs:/certs:ro
 
   unifi:
-    image: ghcr.io/patrickh298/ip-valet-unifi:main # built from main; pin a release tag once there is one
+    image: ghcr.io/patrickh298/ip-valet-unifi:main@sha256:f22d0af4a7eabf76f10c90051a0434b4d23d13b02a36288cb9f08a8125f2d527
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    # The user the worker runs as, as uid:gid; set both numbers. Default: the
-    # image's non-root user, 65532:65532. Any user can write to a new named
-    # volume; with a host folder instead, make this user its owner.
-    # user: "65532:65532"
     environment:
-      # (required) URL of the ip-valet API server.
       IPVALET_UNIFI_API_URL: https://ipvalet-api.holderhub.net
-      # (required, secret) The worker's key. Create the worker in the dashboard
-      # (Workers), subscribe it to what it should receive, create a key on its
-      # page and paste it here; the worker does not start without it.
-      IPVALET_UNIFI_API_KEY: REDACTED
-      # IPVALET_UNIFI_API_KEY_FILE: /run/secrets/unifi_worker_key
-      # (required) The UniFi Network integration API. A local console:
-      #   https://<console address>/proxy/network/integration
-      # or the cloud connector:
-      #   https://api.ui.com/v1/connector/consoles/<console id>/proxy/network/integration
+      IPVALET_UNIFI_API_KEY_FILE: /run/secrets/unifi_worker_key
+      # The router's UniFi Network integration API, and a key for it.
       IPVALET_UNIFI_CONTROLLER_URL: https://10.10.10.1/proxy/network/integration
-      # (required, secret) A UniFi API key (UniFi Network: Settings > Control
-      # Plane > Integrations; cloud: unifi.ui.com > API). It can reach the whole
-      # Network API, so give it to this worker only.
-      IPVALET_UNIFI_CONTROLLER_KEY: REDACTED
-      # IPVALET_UNIFI_CONTROLLER_KEY_FILE: /run/secrets/unifi_controller_key
-      # (at least one) Rules: IPVALET_UNIFI_RULE_<NAME>, each space-separated
-      # key=value pairs; an entry goes into the lists of every rule that takes it.
-      #   realm      the realm, by name (required; * is not allowed)
-      #   user       a user name, or * for any (default *)
-      #   group      a group name, or * for any (default *)
-      #   family     ipv4, ipv6 or both (default both)
-      #   addresses  public, private or both (default public)
-      #   ipv4_list  the UniFi IPv4 list, by name or id, that receives matching IPv4 entries
-      #   ipv6_list  the UniFi IPv6 list, by name or id, that receives matching IPv6 entries
-      # Quote a value with spaces: user="Zoë Smith". The worker replaces the
-      # contents of every list a rule names; lists named in no rule are untouched.
+      IPVALET_UNIFI_CONTROLLER_KEY_FILE: /run/secrets/unifi_controller_key
+      # Every address authentik's users sign in from goes into these lists.
       IPVALET_UNIFI_RULE_USER: realm=authentik ipv4_list=ipvalet-ipv4 ipv6_list=ipvalet-ipv6
-      # Rules can also come from a file, read besides these variables: each
-      # rule is a name, then the same key=value pairs, as in
-      # deploy/unifi-rules.example.conf. Rule names must differ, regardless
-      # of case. Read at start: restart the worker after changing it. Mount
-      # the directory that holds it (see volumes below).
-      # IPVALET_UNIFI_RULES_FILE: /config/rules.conf
-
-      # ---- Optional; the values shown are the defaults ----
-      # The UniFi site, by name or id.
-      # IPVALET_UNIFI_SITE: Default
-      # Check the controller's TLS certificate. false accepts a local console's
-      # self-signed certificate; it is refused for the cloud connector.
+      # The router's own certificate is self-signed.
       IPVALET_UNIFI_VERIFY_TLS: "false"
-      # Create lists that rules name, by name, when they do not exist yet
-      # (lists named by id are never created).
-      # IPVALET_UNIFI_CREATE_LISTS: "true"
-      # Broadest IPv4 prefix the worker applies; broader ones are rejected.
-      # IPVALET_UNIFI_MIN_PREFIX_V4: "24"
-      # Broadest IPv6 prefix the worker applies; broader ones are rejected.
-      # IPVALET_UNIFI_MIN_PREFIX_V6: "48"
-      # Sync at least this often, besides change signals and expiries.
-      # IPVALET_UNIFI_SYNC_INTERVAL: 1m
-      # Timeout for each request to the API or the controller.
-      # IPVALET_UNIFI_TIMEOUT: 15s
-      # Mutual TLS to the API, for an ingress in front of it that requires
-      # a client certificate (the API URL must then be https://): this
-      # worker's certificate and key, and the CA certificates that sign the
-      # ingress's own certificate when the system's do not (a CA may also be
-      # set alone). PEM, inline or as files. Files are reloaded when they
-      # change, so certificates renew without a restart; mount the directory
-      # that holds them (see volumes below), not the files themselves.
+      # Mutual TLS to the API: this worker's certificate and key.
       IPVALET_UNIFI_API_CLIENT_CERT_FILE: /certs/unifi-worker.pem
-      # (secret) The certificate's private key.
       IPVALET_UNIFI_API_CLIENT_KEY_FILE: /certs/unifi-worker.key
-      # IPVALET_UNIFI_API_CA_FILE: /certs/ca.crt
-      # Writable directory for the cached desired state, so entries still expire
-      # on time while the API is down, across restarts too. Empty keeps it in memory.
-      # IPVALET_UNIFI_DATA_DIR: /data
-      # Name reported to the API, to tell processes sharing the worker's keys
-      # apart. Default: the container's host name.
-      # IPVALET_UNIFI_INSTANCE: ""
-      # Address of the health endpoint (/healthz) the container's healthcheck
-      # asks: healthy while a sync succeeded within three sync intervals (and
-      # at least 5 minutes). Loopback keeps it inside the container; :8093
-      # opens it to other containers. Empty: none.
-      # IPVALET_UNIFI_HEALTH_ADDR: 127.0.0.1:8093
-      # Log level: debug, info, warn or error.
-      # IPVALET_UNIFI_LOG_LEVEL: info
-    # secrets: [unifi_worker_key, unifi_controller_key]
-    volumes:
-      # The cached desired state.
-      - unifi-data:/data
-      # Client certificate and CA for mutual TLS to the API (see above).
-      - unifi-certs:/certs:ro
-      # The rules file (IPVALET_UNIFI_RULES_FILE).
-      # - ./config/unifi:/config:ro
+    secrets:
+      - unifi_worker_key
+      - unifi_controller_key
+    # Health: the image's own check (a sync succeeded recently).
     networks:
       - ipvalet-unifi
+    volumes:
+      # The cached desired state, so entries expire on time while the API is
+      # down.
+      - unifi-data:/data
+      - unifi-certs:/certs:ro
 
+secrets:
+  dashboard_api_key:
+    file: ./secrets/dashboard_api_key
+  unifi_worker_key:
+    file: ./secrets/unifi_worker_key
+  unifi_controller_key:
+    file: ./secrets/unifi_controller_key
 
 networks:
-  traefik_traefik-ipvalet:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-ipvalet:
     external: true
+    name: traefik-ipvalet
+  # The worker's way out, to the API and the router.
   ipvalet-unifi:
-    driver: bridge
 
 volumes:
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/ipvalet.
   dashboard-data:
     driver: local
     driver_opts:

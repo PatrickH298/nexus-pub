@@ -1,29 +1,44 @@
+# baikal: Baïkal, the CalDAV and CardDAV server at baikal.holderhub.net.
+#
+# Pinned to the digest Nexus ran when infra-ansible took over: no version tag
+# points at it any more, so the tag is latest and Renovate proposes each new
+# digest for review.
+
 services:
-
   baikal:
-    container_name: baikal
-    image: ghcr.io/aalmenar/baikal:latest
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.services.baikal.loadbalancer.server.port=80"
-      - "traefik.docker.network=traefik_traefik-baikal"
-
-      - "traefik.http.routers.baikal.rule=Host(`baikal.holderhub.net`)"
-      - "traefik.http.routers.baikal.service=baikal"
-      - "traefik.http.routers.baikal.middlewares=personalallowlist@file"
-      - "traefik.http.routers.baikal.entrypoints=websecure"
-
-      - "traefik.http.routers.baikal-mtls.rule=Host(`baikal.holderhub.net`)"
-      - "traefik.http.routers.baikal-mtls.entrypoints=mtls"
-      - "traefik.http.routers.baikal-mtls.service=baikal"
-    networks:
-      - traefik_traefik-baikal
+    image: ghcr.io/aalmenar/baikal:latest@sha256:4b5ca8fc74a98d54924068773763c19afcadefbe0b34cb744d4e3a436fd92f5c
     restart: unless-stopped
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.baikal.loadbalancer.server.port=80
+      - traefik.docker.network=traefik-baikal
+
+      - traefik.http.routers.baikal.rule=Host(`baikal.holderhub.net`)
+      - traefik.http.routers.baikal.service=baikal
+      - traefik.http.routers.baikal.middlewares=personalallowlist@file
+      - traefik.http.routers.baikal.entrypoints=websecure
+
+      - traefik.http.routers.baikal-mtls.rule=Host(`baikal.holderhub.net`)
+      - traefik.http.routers.baikal-mtls.entrypoints=mtls
+      - traefik.http.routers.baikal-mtls.service=baikal
+    healthcheck:
+      # nginx and PHP answer: the start page redirects (302) to the admin UI.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    networks:
+      # Its way out, as before the move.
+      default: {}
+      traefik-baikal: {}
     volumes:
       - baikal-config:/var/www/baikal/config
       - baikal-data:/var/www/baikal/Specific
 
 volumes:
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/baikal.
   baikal-data:
     driver: local
     driver_opts:
@@ -38,5 +53,7 @@ volumes:
       device: /mnt/nvmepool/encrypted-parent/docker-volumes/baikal/config
 
 networks:
-  traefik_traefik-baikal:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-baikal:
     external: true
+    name: traefik-baikal

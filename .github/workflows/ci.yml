@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Weekly, to notice upstream changes (a tag or digest gone from a registry)
+  # that break a stack while nothing in the repository changed.
+  schedule:
+    - cron: "37 7 * * 3"
+  workflow_dispatch:
+
+# Nothing by default; each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    # The job names Lint, Compose config and Smoke test are the required
+    # status checks in .github/rulesets/main.json; rename them there too.
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install lint tools (versions and hashes pinned in ci/requirements.txt)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lint"
+          "$RUNNER_TEMP/lint/bin/pip" install --quiet --require-hashes -r ci/requirements.txt
+          echo "$RUNNER_TEMP/lint/bin" >> "$GITHUB_PATH"
+
+      - name: yamllint
+        run: yamllint --strict .
+
+      - name: shellcheck
+        run: shellcheck ci/*.sh
+
+      - name: actionlint
+        run: actionlint
+
+      - name: zizmor (GitHub Actions security)
+        run: zizmor --persona regular .github/workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  compose:
+    name: Compose config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run ci/check-compose.sh
+        run: ci/check-compose.sh
+
+  # One job per stack, side by side: each pulls only its own images.
+  # authentik-proxy-outpost, cloudflareddns and ipvalet are left out: they
+  # need authentik, Cloudflare or ip-valet's API (ci/smoke-test.sh).
+  smoke-stack:
+    name: Smoke test (${{ matrix.stack }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        stack:
+          - alert
+          - baikal
+          - beszel
+          - bytedav
+          - ha
+          - immich
+          - librespeed
+          - minecraft
+          - paperless
+          - step-ca
+          - uptime-kuma
+          - vaultwarden
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run ci/smoke-test.sh
+        run: ci/smoke-test.sh "$STACK"
+        env:
+          STACK: ${{ matrix.stack }}
+
+  smoke:
+    # The one required check for every stack's smoke test.
+    name: Smoke test
+    if: always()
+    needs: smoke-stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every stack's smoke test passed
+        run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.smoke-stack.result }}

@@ -1,26 +1,52 @@
-services:
+# minecraft: the Better Create Aeronautics modpack server, on port 25565
+# (forwarded from the internet).
+#
+# The CurseForge API key comes from the vault: infra-ansible writes it to
+# /srv/secrets/minecraft/cf_api_key (root, mode 0400) and places
+# secrets/cf_api_key here as a link to it. A file, because the key contains
+# "$", which Compose would read as a variable in an environment value.
+#
+# Pinned to the digest Nexus ran when infra-ansible took over: no version tag
+# points at it any more, so the tag is latest and Renovate proposes each new
+# digest for review.
 
+services:
   minecraft:
-    container_name: minecraft
+    image: itzg/minecraft-server:latest@sha256:f4375fbbc3e5f797c394856739ea664442d2b5c647470d2c9c7735a96406f8d3
+    restart: unless-stopped
+    # The server console, for `docker attach`.
     tty: true
     stdin_open: true
     environment:
       EULA: "TRUE"
       TYPE: "AUTO_CURSEFORGE"
       CF_PAGE_URL: "https://www.curseforge.com/minecraft/modpacks/better-createaeronautics"
+      CF_API_KEY_FILE: /run/secrets/cf_api_key
       MEMORY: "16G"
       ICON: "https://cdn.discordapp.com/icons/1000797595179958272/da2f3067e63ef2a069381d7ba47c8797.webp?size=2048"
       TZ: "America/New_York"
-    image: itzg/minecraft-server:latest
+    secrets:
+      - cf_api_key
+    # Health: the image's own check (mc-health). The first start downloads
+    # the modpack and generates the world: give it time.
+    healthcheck:
+      disable: false
+      start_period: 600s
+    # The server saves the world on SIGTERM.
+    stop_grace_period: 60s
     networks:
       - minecraft
     ports:
       - "25565:25565"
-    restart: unless-stopped
     volumes:
       - minecraft-data:/data
 
+secrets:
+  cf_api_key:
+    file: ./secrets/cf_api_key
+
 volumes:
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/minecraft.
   minecraft-data:
     driver: local
     driver_opts:
@@ -30,4 +56,3 @@ volumes:
 
 networks:
   minecraft:
-    driver: bridge
