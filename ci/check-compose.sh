@@ -46,11 +46,18 @@ if [ "${#stacks[@]}" -eq 0 ]; then
 fi
 
 image_hc_json=$(printf '%s\n' "${image_healthcheck[@]}" | jq -R . | jq -s .)
+
+# Each stack is checked in a copy whose /srv/secrets paths point into a
+# scratch directory holding empty env files: Compose insists the env files
+# exist, and they exist only on Nexus.
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
 shared_json=$(printf '%s\n' "${shared_datasets[@]}" | jq -R . | jq -s .)
 
 check() { # <stack> <what must hold> <jq filter printing each offender>
   local stack=$1 what=$2 filter=$3 offenders
-  offenders=$(jq -r --arg stack "$stack" --arg dir "$PWD/$stack" --argjson image_hc "$image_hc_json" --argjson shared "$shared_json" \
+  offenders=$(jq -r --arg stack "$stack" --arg dir "$copy" --arg secrets "$scratch/srv-secrets/" \
+    --argjson image_hc "$image_hc_json" --argjson shared "$shared_json" \
     "$filter" <<<"$config")
   if [ -n "$offenders" ]; then
     fail "$stack: $what. Offending:"
@@ -66,12 +73,20 @@ oneshot='([.services | to_entries[] | .value.depends_on // {} | to_entries[]
 
 for stack in "${stacks[@]}"; do
   compose_file=$(find "$stack" -maxdepth 1 \( -name compose.yaml -o -name compose.yml \) | head -n1)
-  # The env files under /srv/secrets exist only on Nexus: not read here.
-  compose=(env DOCKER_GID=999 docker compose --project-directory "$stack" --project-name "$stack" -f "$compose_file")
+  copy=$scratch/stacks/$stack
+  mkdir -p "$copy"
+  cp -R "$stack/." "$copy/"
+  sed -i "s|/srv/secrets/|$scratch/srv-secrets/|g" "$copy/$(basename "$compose_file")"
+  while IFS= read -r env_file; do
+    mkdir -p "$(dirname "$env_file")"; : >"$env_file"
+  done < <(grep -oE "path:[[:space:]]*$scratch/srv-secrets/[A-Za-z0-9._/-]+" "$copy/$(basename "$compose_file")" \
+             | sed -E 's/^path:[[:space:]]*//' || true)
+  compose=(env DOCKER_GID=999 docker compose --project-directory "$copy" --project-name "$stack"
+           -f "$copy/$(basename "$compose_file")")
 
-  if ! "${compose[@]}" config --quiet --no-env-resolution 2>/dev/null; then
+  if ! "${compose[@]}" config --quiet 2>/dev/null; then
     fail "$stack: invalid compose file"
-    "${compose[@]}" config --quiet --no-env-resolution || true
+    "${compose[@]}" config --quiet || true
     continue
   fi
   ok "$stack: valid compose file"
@@ -82,7 +97,7 @@ for stack in "${stacks[@]}"; do
     ok "$stack: no project name (the inventory's stack name is the project name)"
   fi
 
-  config=$("${compose[@]}" config --no-env-resolution --format json)
+  config=$("${compose[@]}" config --format json)
 
   check "$stack" "every image pinned by tag and digest" \
     '.services | to_entries[] | select(.value.image | test("^[^@$]+:[^@$]+@sha256:[0-9a-f]{64}$") | not) | "\(.key): \(.value.image)"'
@@ -119,10 +134,16 @@ for stack in "${stacks[@]}"; do
                or ($dev | IN($shared[]))
                or any($shared[]; . as $s | $dev | startswith($s + "/")) | not))
        | "\($v): \($dev // "not a bind")"'
-  check "$stack" "no bind creates a missing path on a dataset (/mnt): long syntax with create_host_path: false" \
-    '.services | to_entries[] | .key as $svc | .value.volumes[]?
-       | select(.type == "bind" and ((.source // "") | startswith("/mnt/")) and (.bind.create_host_path != false))
-       | "\($svc): \(.source)"'
+  # The short syntax creates a missing path, and so does create_host_path:
+  # true. Compose prints both the same as the long syntax without it, so the
+  # file itself is read.
+  offenders=$(grep -nE '^[[:space:]]*-[[:space:]]*["'"'"']?/mnt/|create_host_path:[[:space:]]*true' "$compose_file" || true)
+  if [ -n "$offenders" ]; then
+    fail "$stack: a bind creates a missing path on a dataset (/mnt): use the long syntax, without create_host_path. Offending:"
+    while IFS= read -r line; do printf '        %s\n' "$line"; done <<<"$offenders"
+  else
+    ok "$stack: no bind creates a missing path on a dataset (/mnt)"
+  fi
   # Compose prints a relative bind as an absolute path in the stack's
   # directory.
   check "$stack" "no state in the stack's directory, which every deployment rewrites (read-only binds from it only)" \
@@ -131,7 +152,7 @@ for stack in "${stacks[@]}"; do
   # Compose prints required: true, the default, as nothing.
   check "$stack" "env files only from /srv/secrets, which infra-ansible writes, and required" \
     '.services | to_entries[] | .key as $svc | .value.env_file[]?
-       | select((.path | startswith("/srv/secrets/") | not) or .required == false) | "\($svc): \(.path)"'
+       | select((.path | startswith($secrets) | not) or .required == false) | "\($svc): \(.path | sub($secrets; "/srv/secrets/"))"'
   # traefik.docker.network holds a network's name; a service lists networks by
   # key. With a name the container is not on, Traefik picks a network itself:
   # a 502 or 504 on a container with several.

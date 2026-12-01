@@ -54,9 +54,10 @@ ok()   { printf 'ok:   %s\n' "$*"; }
 fail() { printf 'FAIL: %s\n' "$*"; failures=$((failures + 1)); }
 section() { printf '\n== %s\n' "$*"; }
 
-compose() { # <stack> <args...>: Compose in the deployed copy, as infra-ansible runs it
+compose() { # <stack> <args...>: Compose in the deployed copy, as infra-ansible runs it: as root,
+  # which reads the env files under /srv/secrets (root, mode 0600)
   local stack=$1; shift
-  (cd "$work/stacks/$stack" && docker compose --project-name "$prefix-$stack" "$@")
+  (cd "$work/stacks/$stack" && "${sudo[@]}" docker compose --project-name "$prefix-$stack" "$@")
 }
 
 stacks=("$@")
