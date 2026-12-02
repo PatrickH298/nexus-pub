@@ -31,11 +31,12 @@ Nexus's private stacks live in infra-private: never name them here.
 - **A stack's directory is its inventory name and Compose project name.**
   Renaming one leaves the old project running on the same data.
 - **Names other containers use are an interface.** The aliases `alert`,
-  `dockerproxy-kuma` and `authentik-proxy-outpost`; the networks `alert-apps`
-  and `traefik-<app>`. Traefik's networks are created by Nexus's networks file
-  in infra-ansible (`files/nexus/traefik/compose.override.yaml`): a stack
-  declares its network external, by that name, and repeats the name in
-  `traefik.docker.network`. Change both sides together.
+  `dockerproxy-kuma`, `authentik-proxy-outpost` and `forgejo`; the networks
+  `alert-apps`, `forgejo-apps` and `traefik-<app>`. Traefik's networks are
+  created by Nexus's networks file in infra-ansible
+  (`files/nexus/traefik/compose.override.yaml`): a stack declares its network
+  external, by that name, and repeats the name in `traefik.docker.network`.
+  Change both sides together.
 - **Fixed subnets** come from 172.18.200.0 to 172.18.250.255, reserved for
   this repository: `traefik-ha` is 172.18.200.0/24 and `traefik-ipvalet`
   172.18.201.0/24, Traefik at `.2`. Home Assistant's `trusted_proxies` and
@@ -72,7 +73,7 @@ python3 -m venv /tmp/lint && /tmp/lint/bin/pip install --require-hashes -r ci/re
 ```
 
 ```bash
-PATH=/tmp/lint/bin:$PATH sh -c 'yamllint --strict . && shellcheck ci/*.sh && actionlint && zizmor --persona regular .github/workflows'
+PATH=/tmp/lint/bin:$PATH sh -c 'yamllint --strict . && shellcheck ci/*.sh renovate/run.sh && actionlint && zizmor --persona regular .github/workflows'
 ```
 
 Static compose checks (seconds, starts nothing):

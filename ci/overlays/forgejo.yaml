@@ -1,0 +1,7 @@
+# CI only. The data directory starts empty here, so Forgejo would wait in its
+# web installer; on Nexus, app.ini on the dataset already says it is
+# installed.
+services:
+  server:
+    environment:
+      - FORGEJO__security__INSTALL_LOCK=true

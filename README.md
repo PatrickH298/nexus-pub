@@ -15,12 +15,14 @@ Nexus's private stacks are in infra-private.
 | [`beszel`](beszel/compose.yaml) | Beszel's hub, and its agent on Nexus (host, disks, ZFS, containers) | beszel.holderhub.net |
 | [`bytedav`](bytedav/compose.yaml) | Read-only WebDAV of the bb-media dataset (Apache httpd) | bytedav.holderhub.net |
 | [`cloudflareddns`](cloudflareddns/compose.yaml) | nexus.holderhub.net's A and AAAA records, kept at the home connection's addresses | Nothing reaches it |
+| [`forgejo`](forgejo/compose.yaml) | Forgejo: git, with infra-private and the other private repositories | forgejo.holderhub.net |
 | [`ha`](ha/compose.yaml) | Home Assistant | ha.holderhub.net |
 | [`immich`](immich/compose.yaml) | Immich: photos and videos | immich.holderhub.net |
 | [`ipvalet`](ipvalet/compose.yaml) | ip-valet's admin dashboard, and its UniFi worker (the router's allow lists) | ipvalet-admin.holderhub.net |
 | [`librespeed`](librespeed/compose.yaml) | LibreSpeed: the LAN speed test | speed.holderhub.net |
 | [`minecraft`](minecraft/compose.yaml) | Minecraft (Better Create Aeronautics modpack) | Port 25565, from the internet |
 | [`paperless`](paperless/compose.yaml) | Paperless-ngx: documents, with authentik sign-in | paperless.holderhub.net |
+| [`renovate`](renovate/compose.yaml) | Renovate for the repositories on Forgejo, every hour ([below](#renovate)) | Nothing reaches it |
 | [`step-ca`](step-ca/compose.yaml) | The holderhub certificate authority (Smallstep step-ca) | step.holderhub.net:9000, LAN only |
 | [`uptime-kuma`](uptime-kuma/compose.yaml) | Uptime Kuma, with a read-only Docker socket proxy | uptime.holderhub.net |
 | [`vaultwarden`](vaultwarden/compose.yaml) | Vaultwarden: passwords | vaultwarden.holderhub.net |
@@ -65,7 +67,8 @@ So, for every stack here:
   container by its old `container_name`, a network alias keeps that name:
   `alert` (Gotify, for the apps' notification settings), `dockerproxy-kuma`
   (Uptime Kuma's Docker host) and `authentik-proxy-outpost` (Traefik's
-  `AUTHENTIK_OUTPOST_URL`).
+  `AUTHENTIK_OUTPOST_URL`). Forgejo, once `forgejo`, keeps that name on
+  `forgejo-apps`, the network Renovate reaches it on.
 - **A merged change reaches Nexus** at the next daily run (05:00
   America/New_York), or at once with `infra-run sync nexus` on Pi. A sync gives
   a stack whose secrets changed new containers, which read them.
@@ -88,6 +91,8 @@ writes them to `/srv/secrets`:
 | `vault_paperless_db_password` | paperless | The database password (PAPERLESS_DBPASS and POSTGRES_PASSWORD) |
 | `vault_paperless_secret_key` | paperless | PAPERLESS_SECRET_KEY |
 | `vault_paperless_oidc_providers` | paperless | PAPERLESS_SOCIALACCOUNT_PROVIDERS: the JSON with authentik's client id and secret |
+| `vault_renovate_token` | renovate | The Renovate bot's Forgejo access token ([Renovate](#renovate)) |
+| `vault_renovate_github_com_token` | renovate | A GitHub token that reads public repositories only (fine-grained, *Public repositories*), for versions and release notes on GitHub |
 
 A database password must keep matching its database: POSTGRES_PASSWORD only
 applies when the database is created.
@@ -115,6 +120,11 @@ infra-ansible's README, "Taking over a host at home". Before the first run:
 3. **The step-ca image's publisher:** in the package's settings on GitHub
    (ghcr.io/patrickh298/step-ca-uid, *Manage Actions access*), give this
    repository *Write*, so the workflow can publish.
+4. **Forgejo** runs today as the Compose project in its directory, which
+   must be named `forgejo` for the takeover (`docker compose ls`): take it
+   down by hand otherwise. Its data stays where it is; its container becomes
+   `forgejo-server-1`. Pi clones infra-private from it, so check Pi's
+   `git -C ~/infra-private pull` after the first run on Nexus.
 
 Afterwards:
 
@@ -125,6 +135,28 @@ Afterwards:
   `docs/deploying.md`).
 - **This repository's `develop` branch** still holds a secret in its history
   (Paperless's old client secret, revoked): delete the branch.
+
+## Renovate
+
+The renovate stack runs Renovate for the repositories on Forgejo; those on
+GitHub keep the Renovate app. infra-ansible deploys it with the other stacks,
+after Forgejo. Before its first run:
+
+1. **The bot's account** in Forgejo: an ordinary user (not an admin), say
+   `renovate-bot`, with a full name and e-mail. Its commits carry them.
+2. **Its token**, made as that user (Settings, Applications), with these
+   permissions and no others: *repository* read and write, *issue* read and
+   write, *user* read, *organization* read, *misc* read. CI's smoke test runs
+   Renovate with exactly these. It goes in the vault as `vault_renovate_token`.
+3. **A GitHub token** for `vault_renovate_github_com_token`: fine-grained,
+   *Public repositories* (read-only), nothing else.
+4. **Each repository** it should keep current: the bot as a collaborator with
+   *Write*, a `renovate.json`, and branch protection on `main` that requires
+   its CI checks first, since Renovate merges CI tooling updates itself.
+
+Renovate does a pass every hour (`RUN_EVERY_SECONDS`), and logs each one:
+`docker logs renovate-renovate-1` on Nexus. A pass that runs over two hours
+shows the container as unhealthy.
 
 ## Updates
 
@@ -147,6 +179,10 @@ approval on the dependency dashboard.
   [`step-ca-image.yml`](.github/workflows/step-ca-image.yml) publishes the
   image when the change reaches `main`. It checks that step-ca runs with no
   capabilities and `no-new-privileges`, the reason the image exists.
+- **Forgejo**: a major version waits for approval like any other; read its
+  release notes first, as its first start migrates the database.
+- **Renovate's own image** is proposed once a week, on Monday morning: it
+  releases several times a day.
 
 ## Adding a stack
 
@@ -182,7 +218,9 @@ in [`.github/rulesets/main.json`](.github/rulesets/main.json):
   and the router) and are checked statically only:
   authentik-proxy-outpost, cloudflareddns and ipvalet. Where a runner lacks
   Nexus's hardware, `ci/overlays/<stack>.yaml` takes it out (GPU, disks), and
-  Minecraft runs a plain server instead of the modpack.
+  Minecraft runs a plain server instead of the modpack. Renovate's starts
+  Forgejo first, with a bot, its token and a repository holding an old image,
+  and checks that a pass opens a pull request there.
 
 Locally, with Docker, on a disposable machine only (the smoke test writes
 under `/mnt` and `/srv/secrets`, and refuses where `/mnt/nvmepool` is not its

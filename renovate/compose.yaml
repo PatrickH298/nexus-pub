@@ -1,0 +1,63 @@
+# renovate: self-hosted Renovate for the repositories on Forgejo (the forgejo
+# stack), as its own bot account. Every hour it does a pass over them and
+# opens or updates the pull requests their renovate.json files ask for. The
+# repositories on GitHub keep the Renovate app.
+#
+# A repository opts in by giving the bot account write access (a
+# collaborator): Renovate finds every repository the bot can write to. The
+# bot's commits carry the name and e-mail of its Forgejo profile.
+#
+# Its only state is in Forgejo itself (branches, pull requests, the
+# dependency dashboard issue), so it has no dataset; what it downloads during
+# a pass stays in the container and goes with it.
+#
+# Secrets come from the vault, as /srv/secrets/renovate.env:
+#  - RENOVATE_TOKEN: the bot's Forgejo access token (README.md, "Renovate");
+#  - RENOVATE_GITHUB_COM_TOKEN: a GitHub token that can read public
+#    repositories only, for versions and release notes hosted on GitHub;
+#    without one, GitHub's anonymous rate limit stops those lookups.
+
+services:
+  renovate:
+    image: ghcr.io/renovatebot/renovate:45.3.2@sha256:d0358088501c7665688673c8932474b02517941703a16e970e8b4fcf235299cb
+    restart: unless-stopped
+    # Renovate does one pass and exits: run.sh runs it every RUN_EVERY_SECONDS.
+    # Docker's init passes SIGTERM on to it.
+    command: ["bash", "/opt/renovate-loop/run.sh"]
+    init: true
+    environment:
+      RENOVATE_PLATFORM: forgejo
+      # Forgejo over forgejo-apps rather than through Traefik, for the API and
+      # for git (gitUrl "endpoint": clone and push at the endpoint's address).
+      RENOVATE_ENDPOINT: http://forgejo:3000/api/v1
+      RENOVATE_GIT_URL: endpoint
+      RENOVATE_AUTODISCOVER: "true"
+      LOG_LEVEL: info
+      RUN_EVERY_SECONDS: "3600"
+      # A pass that runs longer than this shows as unhealthy.
+      MAX_RUN_SECONDS: "7200"
+    env_file:
+      - path: /srv/secrets/renovate.env
+        required: true
+    healthcheck:
+      test: ["CMD", "bash", "/opt/renovate-loop/run.sh", "health"]
+      interval: 60s
+      timeout: 5s
+      retries: 2
+      start_period: 30s
+      start_interval: 2s
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      # Its way out: registries, GitHub, release notes.
+      default: {}
+      forgejo-apps: {}
+    volumes:
+      - ./run.sh:/opt/renovate-loop/run.sh:ro
+
+networks:
+  # Forgejo's API, as "forgejo"; the forgejo stack creates it.
+  forgejo-apps:
+    external: true
+    name: forgejo-apps
