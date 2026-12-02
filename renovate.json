@@ -61,6 +61,11 @@
       "separateMinorPatch": true
     },
     {
+      "description": "Renovate publishes several releases a day: the renovate stack's own image is proposed once a week, on Monday morning (UTC), and reaches Nexus when merged",
+      "matchPackageNames": ["ghcr.io/renovatebot/renovate"],
+      "schedule": ["* 0-5 * * 1"]
+    },
+    {
       "description": "CI-only tooling cannot affect Nexus: one pull request for all of it, which merges itself once the required checks pass; a major update waits for a review",
       "matchManagers": ["github-actions", "pip-compile"],
       "groupName": "CI tooling"

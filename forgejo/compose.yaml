@@ -1,0 +1,76 @@
+# forgejo: Forgejo, the git server at forgejo.holderhub.net. It holds
+# infra-private, which Pi pulls before every run, and the other private
+# repositories; Renovate (the renovate stack) keeps their dependencies
+# current. Git over HTTPS only: no SSH port is published.
+#
+# State: everything on the stack's dataset,
+# nvmepool/encrypted-parent/docker-volumes/forgejo: the repositories, the
+# SQLite database and app.ini. Forgejo made its own secrets (in app.ini) when
+# it was installed, and keeps them there: nothing here comes from the vault.
+
+services:
+  server:
+    image: codeberg.org/forgejo/forgejo:17.0.2@sha256:879f4f10a98e3e167b32cde5f7ae3af0163d50bfacf567559a27a0e95a95670c
+    restart: unless-stopped
+    environment:
+      # The git user Forgejo runs as: 20728 owns the data, as it did before
+      # infra-ansible (the image's entrypoint starts as root, then drops to it).
+      - USER_UID=20728
+      - USER_GID=20728
+    healthcheck:
+      # Forgejo's own health endpoint: the web server and the database.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/api/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # A new major version's first start migrates the database.
+      start_period: 300s
+      start_interval: 2s
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.forgejo.loadbalancer.server.port=3000
+      - traefik.docker.network=traefik-forgejo
+
+      - traefik.http.routers.forgejo.rule=Host(`forgejo.holderhub.net`)
+      - traefik.http.routers.forgejo.service=forgejo
+      # The LAN ranges and Pi, which pulls infra-private from here before
+      # every run (traefik-internal's personalpiallowlist).
+      - traefik.http.routers.forgejo.middlewares=personalpiallowlist@file
+      - traefik.http.routers.forgejo.entrypoints=websecure
+
+      - traefik.http.routers.forgejo-mtls.rule=Host(`forgejo.holderhub.net`)
+      - traefik.http.routers.forgejo-mtls.entrypoints=mtls
+      - traefik.http.routers.forgejo-mtls.service=forgejo
+    networks:
+      # Its way out: mirrors, webhooks, sign-in providers. Traefik's network
+      # has none.
+      default: {}
+      traefik-forgejo: {}
+      # Renovate reaches Forgejo's API and git here, by this name, without
+      # going out and back in through Traefik.
+      forgejo-apps:
+        aliases:
+          - forgejo
+    volumes:
+      - forgejo-data:/data
+      - /etc/localtime:/etc/localtime:ro
+
+volumes:
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/forgejo.
+  forgejo-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/forgejo/data
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-forgejo:
+    external: true
+    name: traefik-forgejo
+  # The applications that use Forgejo's API join it, by this name. No way out:
+  # each has its own.
+  forgejo-apps:
+    name: forgejo-apps
+    internal: true
