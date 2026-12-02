@@ -1,0 +1,40 @@
+services:
+  server:
+    image: codeberg.org/forgejo/forgejo:17
+    container_name: forgejo
+    environment:
+      - USER_UID=20728
+      - USER_GID=20728
+    restart: unless-stopped
+    networks:
+      - traefik_traefik-forgejo
+    volumes:
+      - forgejo-data:/data
+      - /etc/localtime:/etc/localtime:ro
+    #ports:
+      #- '3000:3000'
+      #- '2222:22'
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.forgejo.loadbalancer.server.port=3000"
+      - "traefik.docker.network=traefik_traefik-forgejo"
+
+      - "traefik.http.routers.forgejo.rule=Host(`forgejo.holderhub.net`)"
+      - "traefik.http.routers.forgejo.service=forgejo"
+      - "traefik.http.routers.forgejo.middlewares=personalallowlist@file"
+      - "traefik.http.routers.forgejo.entrypoints=websecure"
+
+      - "traefik.http.routers.forgejo-mtls.rule=Host(`forgejo.holderhub.net`)"
+      - "traefik.http.routers.forgejo-mtls.entrypoints=mtls"
+      - "traefik.http.routers.forgejo-mtls.service=forgejo"
+volumes:
+  forgejo-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/forgejo/data
+
+networks:
+  traefik_traefik-forgejo:
+    external: true
