@@ -25,6 +25,7 @@ Nexus's private stacks are in infra-private.
 | [`paperless`](paperless/compose.yaml) | Paperless-ngx: documents, with authentik sign-in | paperless.holderhub.net |
 | [`renovate`](renovate/compose.yaml) | Renovate for the repositories on Forgejo, every hour ([below](#renovate)) | Nothing reaches it |
 | [`step-ca`](step-ca/compose.yaml) | The holderhub certificate authority (Smallstep step-ca) | step.holderhub.net:9000, LAN only |
+| [`syncthing`](syncthing/compose.yaml) | Syncthing: folders kept in sync with your devices, which connect on TCP 22000 | syncthing.holderhub.net (its GUI); port 22000, from the internet |
 | [`uptime-kuma`](uptime-kuma/compose.yaml) | Uptime Kuma, with a read-only Docker socket proxy | uptime.holderhub.net |
 | [`vaultwarden`](vaultwarden/compose.yaml) | Vaultwarden: passwords | vaultwarden.holderhub.net |
 
@@ -46,9 +47,12 @@ So, for every stack here:
   the compose file.
 - **State lives on ZFS datasets.** Every named volume is a bind into the
   stack's own dataset, `nvmepool/encrypted-parent/docker-volumes/<stack>`, or
-  its own dataset under `hddpool/encrypted-parent/group-replicated` (Immich's
-  library, Paperless's documents, Komga's replicated manga), or a shared
-  dataset made by hand (`bb-media`). The inventory lists each stack's datasets, as they are named
+  its own datasets under `hddpool/encrypted-parent/group-replicated` (Immich's
+  library, Paperless's documents, Komga's replicated manga, Syncthing's
+  folders), or a shared dataset made by hand (`bb-media`). One exception:
+  Syncthing's `hddpool/bitwarden-backups`, outside `encrypted-parent` and
+  unencrypted on purpose, since it holds Bitwarden's exports, encrypted
+  themselves. The inventory lists each stack's datasets, as they are named
   on Nexus. Nexus backs up its datasets, not `/var/lib/docker`, so a plain
   named volume would hold state no backup sees: `ci/check-compose.sh` refuses
   one.

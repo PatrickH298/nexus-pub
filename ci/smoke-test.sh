@@ -48,6 +48,7 @@ declare -A dir_owner=(
   [/mnt/nvmepool/encrypted-parent/docker-volumes/alert/data]=5945:5945
   [/mnt/nvmepool/encrypted-parent/docker-volumes/komga/data]=2002:2000
   [/mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data]=1000:1000
+  [/mnt/nvmepool/encrypted-parent/docker-volumes/syncthing/config/]=1000:1000
 )
 
 # Seconds `up --wait` may take, as the inventory's wait_timeout.
@@ -320,6 +321,16 @@ specific_checks() { # <stack>
       done
       if [ "$books" = 1 ]; then ok "komga: a scan of /volumes/manga finds its book"
       else fail "komga: a scan of /volumes/manga found '$books' books, not 1"; fi ;;
+    syncthing)
+      # Your devices connect on the published port.
+      if timeout 5 bash -c '</dev/tcp/127.0.0.1/22000' 2>/dev/null; then ok "syncthing: listens for devices on the published TCP 22000"
+      else fail "syncthing: nothing listens on the published TCP 22000"; fi
+      # Its keys and configuration are on the config dataset, written as
+      # 1000:1000 (PUID, PGID).
+      local owner
+      owner=$("${sudo[@]}" stat -c %u:%g /mnt/nvmepool/encrypted-parent/docker-volumes/syncthing/config/cert.pem || true)
+      if [ "$owner" = 1000:1000 ]; then ok "syncthing: its keys are on the config dataset, owned by 1000:1000"
+      else fail "syncthing: its keys on the config dataset are owned by '$owner', not 1000:1000"; fi ;;
     uptime-kuma)
       # Uptime Kuma reaches the socket proxy by its old container name, and
       # the proxy reads the Docker API with the docker group's gid.

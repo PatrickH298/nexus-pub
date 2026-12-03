@@ -24,8 +24,9 @@ Nexus's private stacks live in infra-private: never name them here.
   interpolates env files.
 - **Data lives on datasets, at these paths.** Every named volume binds into
   the stack's own dataset (`/mnt/nvmepool/encrypted-parent/docker-volumes/<stack>/…`,
-  or its own under `/mnt/hddpool/encrypted-parent/group-replicated/`), or a
-  shared one listed in `ci/check-compose.sh`. Never change a `device` path:
+  or its own under `/mnt/hddpool/encrypted-parent/group-replicated/`), or one
+  listed in `ci/check-compose.sh` (a shared one, or Syncthing's unencrypted
+  `hddpool/bitwarden-backups`). Never change a `device` path:
   Docker keeps a volume's options from its creation, and the data is there.
   Never a plain named volume: Nexus backs up datasets, not `/var/lib/docker`.
   Temporary data may go on the scratch disk instead, by a bind into

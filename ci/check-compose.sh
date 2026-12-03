@@ -6,8 +6,8 @@
 # Each stack must keep the rules of infra-ansible's "Compose Stacks"
 # checklist (pinned images, no build, no container_name, a health check on
 # every long-running service, quick stops, no anonymous volumes...), plus what
-# Nexus relies on: every named volume bound into the stack's own dataset (or a
-# shared one listed below), never a dataset path created by Docker, secrets
+# Nexus relies on: every named volume bound into the stack's own dataset (or
+# one listed below), never a dataset path created by Docker, secrets
 # only from /srv/secrets, and the networks Traefik shares.
 # ci/smoke-test.sh checks the running containers.
 # The filters below are jq programs: their $names are jq variables.
@@ -38,6 +38,11 @@ image_healthcheck=(
 # besides its own. Mountpoints.
 shared_datasets=(/mnt/hddpool/encrypted-parent/bb-media)
 
+# A stack's own datasets outside the usual paths, as <stack>:<mountpoint>.
+# Syncthing's bitwarden-backups is outside encrypted-parent, unencrypted on
+# purpose: it holds Bitwarden's exports, encrypted themselves.
+own_elsewhere=(syncthing:/mnt/hddpool/bitwarden-backups)
+
 mapfile -t stacks < <(find . -mindepth 2 -maxdepth 2 \( -name compose.yaml -o -name compose.yml \) \
   -not -path './ci/*' -printf '%h\n' | sed 's|^\./||' | sort)
 if [ "${#stacks[@]}" -eq 0 ]; then
@@ -53,11 +58,13 @@ image_hc_json=$(printf '%s\n' "${image_healthcheck[@]}" | jq -R . | jq -s .)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 shared_json=$(printf '%s\n' "${shared_datasets[@]}" | jq -R . | jq -s .)
+elsewhere_json=$(printf '%s\n' "${own_elsewhere[@]}" | jq -R 'split(":")' \
+  | jq -s 'reduce .[] as [$stack, $dev] ({}; .[$stack] += [$dev])')
 
 check() { # <stack> <what must hold> <jq filter printing each offender>
   local stack=$1 what=$2 filter=$3 offenders
   offenders=$(jq -r --arg stack "$stack" --arg dir "$copy" --arg secrets "$scratch/srv-secrets/" \
-    --argjson image_hc "$image_hc_json" --argjson shared "$shared_json" \
+    --argjson image_hc "$image_hc_json" --argjson shared "$shared_json" --argjson elsewhere "$elsewhere_json" \
     "$filter" <<<"$config")
   if [ -n "$offenders" ]; then
     fail "$stack: $what. Offending:"
@@ -125,12 +132,13 @@ for stack in "${stacks[@]}"; do
        | select(.type == "volume" and .source != null and (.source | IN($v[]) | not)) | "\($svc): \(.source)"'
   # Nexus backs up its datasets, not /var/lib/docker: a plain named volume
   # would hold state no backup sees.
-  check "$stack" "every named volume binds into the stack's own dataset, or a shared one listed here" \
+  check "$stack" "every named volume binds into the stack's own datasets (or one listed here), or a shared one listed here" \
     '.volumes // {} | to_entries[] | .key as $v | .value.driver_opts.device as $dev
        | select(.value.driver_opts.type != "none" or .value.driver_opts.o != "bind" or ($dev == null)
            or (($dev | startswith("/mnt/nvmepool/encrypted-parent/docker-volumes/\($stack)/"))
                or ($dev == "/mnt/hddpool/encrypted-parent/group-replicated/\($stack)")
                or ($dev | startswith("/mnt/hddpool/encrypted-parent/group-replicated/\($stack)/"))
+               or ($dev | IN(($elsewhere[$stack] // [])[]))
                or ($dev | IN($shared[]))
                or any($shared[]; . as $s | $dev | startswith($s + "/")) | not))
        | "\($v): \($dev // "not a bind")"'
