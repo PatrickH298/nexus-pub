@@ -46,6 +46,7 @@ not_here=(authentik-proxy-outpost cloudflareddns ipvalet)
 # Anything else: root.
 declare -A dir_owner=(
   [/mnt/nvmepool/encrypted-parent/docker-volumes/alert/data]=5945:5945
+  [/mnt/nvmepool/encrypted-parent/docker-volumes/komga/data]=2002:2000
   [/mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data]=1000:1000
 )
 
@@ -131,6 +132,16 @@ place() { # <stack>
       "${sudo[@]}" chmod 0644 /mnt/hddpool/encrypted-parent/bb-media/ci.txt ;;
     beszel)
       "${sudo[@]}" mkdir -p /mnt/hddpool/encrypted-parent/bb-media/.beszel /mnt/scratch/.beszel ;;
+    komga)
+      # A book in the manga library (a CBZ is a zip of images), readable by
+      # Komga's group as on Nexus.
+      local book=/mnt/hddpool/encrypted-parent/bb-media/media/manga/ci-series/ci-book.cbz
+      "${sudo[@]}" mkdir -p "$(dirname "$book")"
+      python3 -c 'import base64, sys, zipfile
+png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==")
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.writestr("001.png", png)' "$work/ci-book.cbz"
+      "${sudo[@]}" install -m 0644 "$work/ci-book.cbz" "$book" ;;
     immich)
       secret /srv/secrets/immich.env root:root 0600 $'DB_PASSWORD=ci-immich\nPOSTGRES_PASSWORD=ci-immich\n' ;;
     minecraft)
@@ -290,6 +301,25 @@ specific_checks() { # <stack>
       if [ "$code" = 207 ]; then ok "bytedav: lists the media with the password file's credentials"; else fail "bytedav: PROPFIND: '$code'"; fi
       code=$(docker run --rm --network traefik-bytedav "$curl_image" -sS -o /dev/null -w '%{http_code}' --max-time 10 -u ci:ci-password -X PUT --data x "http://$ip:8080/new.txt" || true)
       if [ "$code" = 401 ] || [ "$code" = 403 ] || [ "$code" = 405 ]; then ok "bytedav: refuses writes ($code)"; else fail "bytedav: PUT: '$code'"; fi ;;
+    komga)
+      # Komga, as its own uid, writes its database to the data directory (an
+      # admin account is created), and reads the manga library: a scan finds
+      # the book place() put there.
+      local ip books=0 i
+      ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "traefik-komga").IPAddress}}' "$(compose komga ps -q komga)")
+      komga_api() { docker run --rm --network traefik-komga "$curl_image" -fsS --max-time 15 "$@"; }
+      if komga_api -o /dev/null -X POST -H 'X-Komga-Email: ci@example.com' -H 'X-Komga-Password: ci-Password-1' \
+           "http://$ip:25600/api/v1/claim"; then ok "komga: an admin account is created"
+      else fail "komga: claiming the server failed"; fi
+      komga_api -o /dev/null -u ci@example.com:ci-Password-1 -H 'Content-Type: application/json' \
+        -d '{"name": "manga", "root": "/volumes/manga"}' "http://$ip:25600/api/v1/libraries" || true
+      for i in $(seq 1 30); do
+        books=$(komga_api -u ci@example.com:ci-Password-1 "http://$ip:25600/api/v1/books?size=1" | jq -r '.totalElements' || true)
+        [ "$books" = 1 ] && break
+        sleep 2
+      done
+      if [ "$books" = 1 ]; then ok "komga: a scan of /volumes/manga finds its book"
+      else fail "komga: a scan of /volumes/manga found '$books' books, not 1"; fi ;;
     uptime-kuma)
       # Uptime Kuma reaches the socket proxy by its old container name, and
       # the proxy reads the Docker API with the docker group's gid.

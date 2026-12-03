@@ -19,6 +19,7 @@ Nexus's private stacks are in infra-private.
 | [`ha`](ha/compose.yaml) | Home Assistant | ha.holderhub.net |
 | [`immich`](immich/compose.yaml) | Immich: photos and videos | immich.holderhub.net |
 | [`ipvalet`](ipvalet/compose.yaml) | ip-valet's admin dashboard, and its UniFi worker (the router's allow lists) | ipvalet-admin.holderhub.net |
+| [`komga`](komga/compose.yaml) | Komga: comics, manga and books, from bb-media and its own replicated dataset | read.holderhub.net |
 | [`librespeed`](librespeed/compose.yaml) | LibreSpeed: the LAN speed test | speed.holderhub.net |
 | [`minecraft`](minecraft/compose.yaml) | Minecraft (Better Create Aeronautics modpack) | Port 25565, from the internet |
 | [`paperless`](paperless/compose.yaml) | Paperless-ngx: documents, with authentik sign-in | paperless.holderhub.net |
@@ -46,8 +47,8 @@ So, for every stack here:
 - **State lives on ZFS datasets.** Every named volume is a bind into the
   stack's own dataset, `nvmepool/encrypted-parent/docker-volumes/<stack>`, or
   its own dataset under `hddpool/encrypted-parent/group-replicated` (Immich's
-  library, Paperless's documents), or a shared dataset made by hand
-  (`bb-media`). The inventory lists each stack's datasets, as they are named
+  library, Paperless's documents, Komga's replicated manga), or a shared
+  dataset made by hand (`bb-media`). The inventory lists each stack's datasets, as they are named
   on Nexus. Nexus backs up its datasets, not `/var/lib/docker`, so a plain
   named volume would hold state no backup sees: `ci/check-compose.sh` refuses
   one.

@@ -87,6 +87,7 @@ jobs:
           - forgejo
           - ha
           - immich
+          - komga
           - librespeed
           - minecraft
           - paperless
