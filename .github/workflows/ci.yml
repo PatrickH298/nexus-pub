@@ -87,11 +87,14 @@ jobs:
           - forgejo
           - ha
           - immich
+          - komga
           - librespeed
           - minecraft
           - paperless
           - renovate
           - step-ca
+          - suwayomi
+          - syncthing
           - uptime-kuma
           - vaultwarden
     steps:
