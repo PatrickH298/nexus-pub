@@ -33,10 +33,11 @@ services:
 
       - traefik.http.routers.forgejo.rule=Host(`forgejo.holderhub.net`)
       - traefik.http.routers.forgejo.service=forgejo
-      # The LAN ranges; Pi, which pulls infra-private from here before every
-      # run; and the runner, the VPS that takes CI jobs from here
-      # (traefik-internal's personalpiallowlist).
-      - traefik.http.routers.forgejo.middlewares=personalpiallowlist@file
+      # No address allowlist: every address that reaches Traefik reaches
+      # Forgejo's sign-in, the LAN's and those the router forwards
+      # (infra-ansible's docs/firewall.md). Among them: Pi, which pulls
+      # infra-private before every run; the runner, which takes CI jobs; and
+      # Nexus itself, pulling images from Forgejo's registry.
       - traefik.http.routers.forgejo.entrypoints=websecure
 
       - traefik.http.routers.forgejo-mtls.rule=Host(`forgejo.holderhub.net`)
