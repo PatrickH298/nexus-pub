@@ -33,8 +33,9 @@ services:
 
       - traefik.http.routers.forgejo.rule=Host(`forgejo.holderhub.net`)
       - traefik.http.routers.forgejo.service=forgejo
-      # The LAN ranges and Pi, which pulls infra-private from here before
-      # every run (traefik-internal's personalpiallowlist).
+      # The LAN ranges; Pi, which pulls infra-private from here before every
+      # run; and the runner, the VPS that takes CI jobs from here
+      # (traefik-internal's personalpiallowlist).
       - traefik.http.routers.forgejo.middlewares=personalpiallowlist@file
       - traefik.http.routers.forgejo.entrypoints=websecure
 
