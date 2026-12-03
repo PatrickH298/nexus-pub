@@ -93,6 +93,7 @@ jobs:
           - paperless
           - renovate
           - step-ca
+          - suwayomi
           - syncthing
           - uptime-kuma
           - vaultwarden

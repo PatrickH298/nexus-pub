@@ -48,6 +48,8 @@ declare -A dir_owner=(
   [/mnt/nvmepool/encrypted-parent/docker-volumes/alert/data]=5945:5945
   [/mnt/nvmepool/encrypted-parent/docker-volumes/komga/data]=2002:2000
   [/mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data]=1000:1000
+  [/mnt/nvmepool/encrypted-parent/docker-volumes/suwayomi/data]=1000:1000
+  [/mnt/hddpool/encrypted-parent/group-replicated/suwayomi/downloads]=1000:1000
   [/mnt/nvmepool/encrypted-parent/docker-volumes/syncthing/config/]=1000:1000
 )
 
@@ -321,6 +323,20 @@ specific_checks() { # <stack>
       done
       if [ "$books" = 1 ]; then ok "komga: a scan of /volumes/manga finds its book"
       else fail "komga: a scan of /volumes/manga found '$books' books, not 1"; fi ;;
+    suwayomi)
+      # Its settings and database on the data dataset, written as its uid.
+      local data=/mnt/nvmepool/encrypted-parent/docker-volumes/suwayomi/data
+      local downloads=/mnt/hddpool/encrypted-parent/group-replicated/suwayomi/downloads owner
+      owner=$("${sudo[@]}" stat -c %u:%g "$data/server.conf" || true)
+      if [ "$owner" = 1000:1000 ]; then ok "suwayomi: its settings are on the data dataset, owned by 1000:1000"
+      else fail "suwayomi: its settings on the data dataset are owned by '$owner', not 1000:1000"; fi
+      # A download lands on the downloads dataset, mounted over the data's
+      # downloads directory, not in the data.
+      if compose suwayomi exec -T suwayomi touch /home/suwayomi/.local/share/Tachidesk/downloads/ci-download \
+         && "${sudo[@]}" test -f "$downloads/ci-download" && ! "${sudo[@]}" test -e "$data/downloads/ci-download"; then
+        ok "suwayomi: downloads land on the downloads dataset"
+      else fail "suwayomi: a file written to its downloads is not on the downloads dataset"; fi
+      "${sudo[@]}" rm -f "$downloads/ci-download" ;;
     syncthing)
       # Your devices connect on the published port.
       if timeout 5 bash -c '</dev/tcp/127.0.0.1/22000' 2>/dev/null; then ok "syncthing: listens for devices on the published TCP 22000"
