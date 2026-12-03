@@ -51,6 +51,14 @@ So, for every stack here:
   on Nexus. Nexus backs up its datasets, not `/var/lib/docker`, so a plain
   named volume would hold state no backup sees: `ci/check-compose.sh` refuses
   one.
+- **Temporary data can go on the scratch disk,** `/mnt/scratch`: not ZFS, no
+  snapshots, no backup. A stack binds its own directory there,
+  `/mnt/scratch/<stack>/…`, with the long syntax and `create_host_path: false`
+  (never a named volume). Its inventory entry lists `mounts: [/mnt/scratch]`
+  and the directories under `host_dirs`. If the disk is not mounted, a run
+  stops before anything is stopped, a start leaves the stack down, and Docker,
+  after a reboot, does not start its containers: nothing writes to the root
+  disk in its place.
 - **No secrets here, and no `.env`.** Secrets come from infra-private's vault
   as files under `/srv/secrets` on Nexus: env files (`env_file`, required), or
   files the stack reads through a link the inventory places in its
@@ -195,8 +203,9 @@ approval on the dependency dashboard.
    what it does to [`ci/smoke-test.sh`](ci/smoke-test.sh).
 3. Behind Traefik: its network in Nexus's networks file in infra-ansible,
    declared external here.
-4. Its entry in Nexus's inventory, with `path: <directory>` and its datasets,
-   then `infra-run sync nexus`. infra-ansible's `docs/firewall.md` gets any new
+4. Its entry in Nexus's inventory, with `path: <directory>` and its datasets
+   (on the scratch disk: `mounts` and `host_dirs`), then
+   `infra-run sync nexus`. infra-ansible's `docs/firewall.md` gets any new
    connection in the same change.
 
 ## CI

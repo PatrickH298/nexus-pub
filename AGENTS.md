@@ -28,6 +28,8 @@ Nexus's private stacks live in infra-private: never name them here.
   shared one listed in `ci/check-compose.sh`. Never change a `device` path:
   Docker keeps a volume's options from its creation, and the data is there.
   Never a plain named volume: Nexus backs up datasets, not `/var/lib/docker`.
+  Temporary data may go on the scratch disk instead, by a bind into
+  `/mnt/scratch/<stack>/` (README.md, "How Nexus runs these stacks").
 - **A stack's directory is its inventory name and Compose project name.**
   Renaming one leaves the old project running on the same data.
 - **Names other containers use are an interface.** The aliases `alert`,
