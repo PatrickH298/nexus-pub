@@ -45,10 +45,20 @@ services:
       # Its way out (extensions and their sources), as before the move.
       default: {}
       traefik-suwayomi: {}
+    # nocopy: into an empty dataset directory, Docker would copy the image's
+    # directory, and give the directory the image's owner.
     volumes:
       # Mounted over the data's downloads directory.
-      - suwayomi-downloads:/home/suwayomi/.local/share/Tachidesk/downloads
-      - suwayomi-data:/home/suwayomi/.local/share/Tachidesk
+      - type: volume
+        source: suwayomi-downloads
+        target: /home/suwayomi/.local/share/Tachidesk/downloads
+        volume:
+          nocopy: true
+      - type: volume
+        source: suwayomi-data
+        target: /home/suwayomi/.local/share/Tachidesk
+        volume:
+          nocopy: true
 
 volumes:
   # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/suwayomi:

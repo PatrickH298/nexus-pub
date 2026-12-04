@@ -197,6 +197,9 @@ for stack in "${stacks[@]}"; do
   check "$stack" "services with a uid of their own run as it (own_uid in this script)" \
     '.services | to_entries[] | ("\($stack)/\(.key)") as $id | select($own_uid[$id])
        | '"$runs_as"' as $runs | select($runs != $own_uid[$id]) | "\(.key): set to \"\($runs)\", not \($own_uid[$id])"'
+  check "$stack" "services with a uid of their own set by user: mount their volumes with nocopy (Docker would give an empty dataset directory the image's owner)" \
+    '.services | to_entries[] | ("\($stack)/\(.key)") as $id | select($own_uid[$id] and .value.user)
+       | .key as $svc | .value.volumes[]? | select(.type == "volume" and .volume.nocopy != true) | "\($svc): \(.target)"'
   check "$stack" "no service set to run as uid 1000, many images' default user" \
     '.services | to_entries[] | select('"$runs_as"' | split(":")[0] == "1000") | .key'
   check "$stack" "no published port for what Traefik serves (it would bypass TLS and the allowlists)" \

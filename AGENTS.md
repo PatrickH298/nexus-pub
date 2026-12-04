@@ -37,8 +37,10 @@ Nexus's private stacks live in infra-private: never name them here.
   run as a uid and gid that nothing else on Nexus uses, listed in
   infra-ansible's AGENTS.md; Nexus's inventory makes their datasets'
   directories theirs. Change a uid in all three places, and on Nexus's
-  files, or not at all. No service is set to run as 1000, many images'
-  default user. Uptime Kuma keeps its image's: its embedded MariaDB runs as
+  files, or not at all. One set by `user:` mounts its volumes with
+  `nocopy`: into an empty dataset directory, Docker would copy the image's
+  directory, and give the directory the image's owner. No service is set
+  to run as 1000, many images' default user. Uptime Kuma keeps its image's: its embedded MariaDB runs as
   1000, which Uptime Kuma fixes.
 - **Names other containers use are an interface.** The aliases `alert`,
   `dockerproxy-kuma`, `authentik-proxy-outpost` and `forgejo`; the networks

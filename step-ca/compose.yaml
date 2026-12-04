@@ -24,7 +24,13 @@ services:
     environment:
       TZ: America/New_York
     volumes:
-      - step-ca-data:/home/step
+      # nocopy: into an empty dataset directory, Docker would copy the image's
+      # /home/step, and give the directory its owner, the step user.
+      - type: volume
+        source: step-ca-data
+        target: /home/step
+        volume:
+          nocopy: true
     networks:
       - step-ca
     ports:

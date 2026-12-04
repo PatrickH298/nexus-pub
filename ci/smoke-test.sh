@@ -331,6 +331,9 @@ specific_checks() { # <stack>
       owner=$("${sudo[@]}" stat -c %u:%g "$data/server.conf" || true)
       if [ "$owner" = 24185:24185 ]; then ok "suwayomi: its settings are on the data dataset, owned by 24185:24185"
       else fail "suwayomi: its settings on the data dataset are owned by '$owner', not 24185:24185"; fi
+      owner=$("${sudo[@]}" stat -c %u:%g "$data" "$downloads" | sort -u | paste -sd' ' || true)
+      if [ "$owner" = 24185:24185 ]; then ok "suwayomi: its dataset directories still belong to 24185:24185"
+      else fail "suwayomi: its dataset directories belong to '$owner', not 24185:24185"; fi
       # A download lands on the downloads dataset, mounted over the data's
       # downloads directory, not in the data.
       if compose suwayomi exec -T suwayomi touch /home/suwayomi/.local/share/Tachidesk/downloads/ci-download \
@@ -350,11 +353,11 @@ specific_checks() { # <stack>
       else fail "syncthing: its keys on the config dataset are owned by '$owner', not 24183:24183"; fi ;;
     step-ca)
       # The CA it created on its first start is on the data dataset, written
-      # as its uid.
-      local owner
-      owner=$("${sudo[@]}" stat -c %u:%g /mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data/certs/root_ca.crt || true)
-      if [ "$owner" = 24184:24184 ]; then ok "step-ca: its CA is on the data dataset, owned by 24184:24184"
-      else fail "step-ca: its CA on the data dataset is owned by '$owner', not 24184:24184"; fi ;;
+      # as its uid; the directory still belongs to it (nocopy).
+      local owner data=/mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data
+      owner=$("${sudo[@]}" stat -c %u:%g "$data" "$data/certs/root_ca.crt" | sort -u | paste -sd' ' || true)
+      if [ "$owner" = 24184:24184 ]; then ok "step-ca: its CA and its directory on the data dataset belong to 24184:24184"
+      else fail "step-ca: its CA and its directory on the data dataset belong to '$owner', not 24184:24184"; fi ;;
     minecraft)
       # The server writes its world and settings as its uid (UID, GID), and
       # that uid reads the CurseForge key, as the image does when it fetches
