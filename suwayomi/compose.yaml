@@ -6,13 +6,16 @@
 # builds get the same vX.Y.BUILD tags as stable ones (this digest is
 # v2.4.2373).
 #
-# The image runs as its own user, suwayomi (1000:1000), which owns the data
-# and the downloads.
+# Runs as 24185:24185, a uid and gid of its own, rather than the image's
+# suwayomi user (1000), which other images share. The image lets any uid
+# write its home (mode 777); everything else it writes is the data and the
+# downloads, which belong to 24185.
 
 services:
   suwayomi:
     image: ghcr.io/suwayomi/suwayomi-server:stable@sha256:7e25953e143c890417d1e69426281c6e8e470cca208b1cbdca684e8236c2bb13
     restart: unless-stopped
+    user: "24185:24185"
     environment:
       - TZ=America/New_York
     labels:

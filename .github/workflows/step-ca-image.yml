@@ -57,7 +57,7 @@ jobs:
       # capabilities and no-new-privileges, as the stack runs it.
       - name: step-ca runs with no capabilities and no-new-privileges
         run: |
-          docker run --rm --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges:true \
+          docker run --rm --user 24184:24184 --cap-drop ALL --security-opt no-new-privileges:true \
             --entrypoint step-ca step-ca-uid:ci version
 
       - name: Publish

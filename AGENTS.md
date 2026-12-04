@@ -33,6 +33,13 @@ Nexus's private stacks live in infra-private: never name them here.
   `/mnt/scratch/<stack>/` (README.md, "How Nexus runs these stacks").
 - **A stack's directory is its inventory name and Compose project name.**
   Renaming one leaves the old project running on the same data.
+- **Uids of their own.** The services in `own_uid` (`ci/check-compose.sh`)
+  run as a uid and gid that nothing else on Nexus uses, listed in
+  infra-ansible's AGENTS.md; Nexus's inventory makes their datasets'
+  directories theirs. Change a uid in all three places, and on Nexus's
+  files, or not at all. No service is set to run as 1000, many images'
+  default user. Uptime Kuma keeps its image's: its embedded MariaDB runs as
+  1000, which Uptime Kuma fixes.
 - **Names other containers use are an interface.** The aliases `alert`,
   `dockerproxy-kuma`, `authentik-proxy-outpost` and `forgejo`; the networks
   `alert-apps`, `forgejo-apps` and `traefik-<app>`. Traefik's networks are
