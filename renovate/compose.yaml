@@ -32,6 +32,16 @@ services:
       RENOVATE_ENDPOINT: http://forgejo:3000/api/v1
       RENOVATE_GIT_URL: endpoint
       RENOVATE_AUTODISCOVER: "true"
+      # No request to a private address (the LAN, Docker's networks,
+      # loopback): a repository's renovate.json or package files cannot point
+      # Renovate at the services around it. Its endpoint above is always
+      # allowed.
+      RENOVATE_INTERNAL_HOST_ACCESS: block
+      # Allowed all the same, for looking up versions only: Forgejo's
+      # registry, by the name images use, which resolves to Nexus's LAN
+      # address. A RENOVATE_HOST_RULES in renovate.env would be replaced by
+      # this one: add a rule here instead.
+      RENOVATE_HOST_RULES: '[{"matchHost": "forgejo.holderhub.net"}]'
       LOG_LEVEL: info
       RUN_EVERY_SECONDS: "3600"
       # A pass that runs longer than this shows as unhealthy.

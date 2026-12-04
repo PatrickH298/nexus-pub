@@ -154,7 +154,8 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
     renovate)
       # A repository on the Forgejo the forgejo stack runs, for Renovate to
       # update: an owner, the bot as a collaborator with write access (as on
-      # Nexus), the bot's token with README.md's scopes, and an old image.
+      # Nexus), the bot's token with README.md's scopes, and an old image;
+      # and an image on a private address no host rule names.
       local admin=(compose forgejo exec -T -u git server forgejo admin user) owner_token bot_token
       "${admin[@]}" create --username ci-owner --password ci-Password-1 --email ci-owner@example.com \
         --admin --must-change-password=false >/dev/null
@@ -172,7 +173,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
       forgejo_api -X PUT -d '{"permission": "write"}' \
         http://forgejo:3000/api/v1/repos/ci-owner/ci-test/collaborators/renovate-bot >/dev/null
       put_file renovate.json '{"extends": ["config:recommended"]}'
-      put_file compose.yaml $'services:\n  app:\n    image: busybox:1.36.0\n'
+      put_file compose.yaml $'services:\n  app:\n    image: busybox:1.36.0\n  lan:\n    image: 10.255.255.1:5000/ci/lan:1.0.0\n'
       secret /srv/secrets/renovate.env root:root 0600 "RENOVATE_TOKEN=$bot_token"$'\n' ;;
     paperless)
       secret /srv/secrets/paperless.env root:root 0600 $'PAPERLESS_SECRET_KEY=ci-secret-key\nPAPERLESS_DBPASS=ci-paperless\n'
@@ -416,7 +417,15 @@ specific_checks() { # <stack>
         sleep 5
       done
       if [ "$found" = yes ]; then ok "renovate: opened a pull request in a Forgejo repository it can write to"
-      else fail "renovate: no pull request after $((i * 5)) s"; compose renovate logs --no-color --tail 30 || true; fi ;;
+      else fail "renovate: no pull request after $((i * 5)) s"; compose renovate logs --no-color --tail 30 || true; fi
+      # The image on 10.255.255.1 is refused, not looked up with a warning
+      # (internalHostAccess=block): a repository cannot point Renovate at
+      # the LAN.
+      local logs
+      logs=$(compose renovate logs --no-color 2>&1 || true)
+      if grep -qF 'Blocked HTTP request to an internal host' <<<"$logs" && ! grep -qF 'would refuse' <<<"$logs"; then
+        ok "renovate: refuses a request to a private address no host rule names"
+      else fail "renovate: a request to a private address was not refused"; fi ;;
   esac
 }
 
