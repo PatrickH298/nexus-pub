@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Images are pinned by tag and digest; Renovate keeps both current. No image update merges itself: each is a pull request to review, one per stack, and major updates wait for approval on the dependency dashboard first. CI-only tooling (GitHub Actions, the lint tools) merges itself once CI passes. A merged update reaches Nexus at the next daily run or sync. Updates wait 3 days after their release; an image from a registry that gives no release date (any but Docker Hub) is proposed at once rather than held back for good.",
+  "description": "Images are pinned by tag and digest; Renovate keeps both current. No image update merges itself: each is a pull request to review, one per stack, and major updates wait for approval on the dependency dashboard first. CI-only tooling (GitHub Actions, the lint tools) merges itself once CI passes. A merged update reaches Nexus at the next daily run or sync. Updates wait 3 days after their release; an image from a registry that gives no release date (any but Docker Hub) is proposed at once rather than held back for good. Renovate pushes its branches with git, not GitHub's API: this repository's commit IDs are SHA-256, which Renovate's API path cannot read, so it would create no branch at all.",
   "extends": [
     "config:best-practices"
   ],
@@ -8,6 +8,7 @@
     "enabled": true
   },
   "labels": ["dependencies"],
+  "platformCommit": "disabled",
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "internalChecksFilter": "strict",

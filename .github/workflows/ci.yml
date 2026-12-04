@@ -51,6 +51,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      - name: Renovate pushes with git
+        # This repository's commit IDs are SHA-256. Renovate's GitHub API
+        # path reads only 40-character ones and creates no branch, so
+        # renovate.json must keep platformCommit disabled (README.md, "Updates").
+        run: jq -e '.platformCommit == "disabled"' renovate.json
+
   compose:
     name: Compose config
     runs-on: ubuntu-24.04
