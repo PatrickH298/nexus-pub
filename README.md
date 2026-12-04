@@ -18,7 +18,7 @@ Nexus's private stacks are in infra-private.
 | [`forgejo`](forgejo/compose.yaml) | Forgejo: git, with infra-private and the other private repositories | forgejo.holderhub.net |
 | [`ha`](ha/compose.yaml) | Home Assistant | ha.holderhub.net |
 | [`immich`](immich/compose.yaml) | Immich: photos and videos | immich.holderhub.net |
-| [`ipvalet`](ipvalet/compose.yaml) | ip-valet's admin dashboard, and its UniFi worker (the router's allow lists) | ipvalet-admin.holderhub.net |
+| [`ipvalet`](ipvalet/compose.yaml) | ip-valet's admin dashboard, which signs people in with authentik, and its UniFi worker (the router's allow lists) | ipvalet-admin.holderhub.net |
 | [`komga`](komga/compose.yaml) | Komga: comics, manga and books, from bb-media and its own replicated dataset | read.holderhub.net |
 | [`librespeed`](librespeed/compose.yaml) | LibreSpeed: the LAN speed test | speed.holderhub.net |
 | [`minecraft`](minecraft/compose.yaml) | Minecraft (Better Create Aeronautics modpack) | Port 25565, from the internet |
@@ -99,6 +99,8 @@ writes them to `/srv/secrets`:
 | `vault_cloudflare_ddns_token` | cloudflareddns | A Cloudflare token for this only: Zone / Zone / Read and Zone / DNS / Edit on holderhub.net |
 | `vault_immich_db_password` | immich | The database password (DB_PASSWORD and POSTGRES_PASSWORD) |
 | `vault_ipvalet_dashboard_api_key` | ipvalet | The dashboard's admin key |
+| `vault_ipvalet_dashboard_oidc_client_secret` | ipvalet | The client secret of the dashboard's provider in authentik |
+| `vault_ipvalet_dashboard_oidc_allowed_groups` | ipvalet | The authentik groups whose members may sign in to the dashboard: comma-separated, names exact, no single quote |
 | `vault_ipvalet_unifi_worker_key` | ipvalet | The UniFi worker's key |
 | `vault_ipvalet_unifi_controller_key` | ipvalet | A UniFi Network API key for the router |
 | `vault_paperless_db_password` | paperless | The database password (PAPERLESS_DBPASS and POSTGRES_PASSWORD) |
