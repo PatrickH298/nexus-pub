@@ -13,6 +13,10 @@ services:
   authentikproxyoutpost:
     image: ghcr.io/goauthentik/proxy:2026.8.7@sha256:fb5173f4f41add451f20b65490248ddaebea70ff0b552ec7b2520ebfdaf61d36
     restart: unless-stopped
+    # A uid and gid of its own, not the image's 1000, which other images
+    # share: it holds the outpost's token. It writes only temporary files,
+    # in /dev/shm (TMPDIR).
+    user: "24187:24187"
     environment:
       AUTHENTIK_HOST: "https://auth.holderhub.net"
       AUTHENTIK_INSECURE: "false"

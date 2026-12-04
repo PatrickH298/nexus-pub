@@ -47,10 +47,11 @@ not_here=(authentik-proxy-outpost cloudflareddns ipvalet)
 declare -A dir_owner=(
   [/mnt/nvmepool/encrypted-parent/docker-volumes/alert/data]=5945:5945
   [/mnt/nvmepool/encrypted-parent/docker-volumes/komga/data]=2002:2000
-  [/mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data]=1000:1000
-  [/mnt/nvmepool/encrypted-parent/docker-volumes/suwayomi/data]=1000:1000
-  [/mnt/hddpool/encrypted-parent/group-replicated/suwayomi/downloads]=1000:1000
-  [/mnt/nvmepool/encrypted-parent/docker-volumes/syncthing/config/]=1000:1000
+  [/mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data]=24184:24184
+  [/mnt/nvmepool/encrypted-parent/docker-volumes/suwayomi/data]=24185:24185
+  [/mnt/hddpool/encrypted-parent/group-replicated/suwayomi/downloads]=24185:24185
+  [/mnt/nvmepool/encrypted-parent/docker-volumes/syncthing/config/]=24183:24183
+  [/mnt/nvmepool/encrypted-parent/docker-volumes/minecraft/data]=24186:24186
 )
 
 # Seconds `up --wait` may take, as the inventory's wait_timeout.
@@ -148,7 +149,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
     immich)
       secret /srv/secrets/immich.env root:root 0600 $'DB_PASSWORD=ci-immich\nPOSTGRES_PASSWORD=ci-immich\n' ;;
     minecraft)
-      secret /srv/secrets/minecraft/cf_api_key root:root 0400 'ci-not-a-key'
+      secret /srv/secrets/minecraft/cf_api_key 24186:24186 0400 'ci-not-a-key'
       link minecraft secrets/cf_api_key /srv/secrets/minecraft/cf_api_key ;;
     renovate)
       # A repository on the Forgejo the forgejo stack runs, for Renovate to
@@ -328,8 +329,11 @@ specific_checks() { # <stack>
       local data=/mnt/nvmepool/encrypted-parent/docker-volumes/suwayomi/data
       local downloads=/mnt/hddpool/encrypted-parent/group-replicated/suwayomi/downloads owner
       owner=$("${sudo[@]}" stat -c %u:%g "$data/server.conf" || true)
-      if [ "$owner" = 1000:1000 ]; then ok "suwayomi: its settings are on the data dataset, owned by 1000:1000"
-      else fail "suwayomi: its settings on the data dataset are owned by '$owner', not 1000:1000"; fi
+      if [ "$owner" = 24185:24185 ]; then ok "suwayomi: its settings are on the data dataset, owned by 24185:24185"
+      else fail "suwayomi: its settings on the data dataset are owned by '$owner', not 24185:24185"; fi
+      owner=$("${sudo[@]}" stat -c %u:%g "$data" "$downloads" | sort -u | paste -sd' ' || true)
+      if [ "$owner" = 24185:24185 ]; then ok "suwayomi: its dataset directories still belong to 24185:24185"
+      else fail "suwayomi: its dataset directories belong to '$owner', not 24185:24185"; fi
       # A download lands on the downloads dataset, mounted over the data's
       # downloads directory, not in the data.
       if compose suwayomi exec -T suwayomi touch /home/suwayomi/.local/share/Tachidesk/downloads/ci-download \
@@ -342,11 +346,29 @@ specific_checks() { # <stack>
       if timeout 5 bash -c '</dev/tcp/127.0.0.1/22000' 2>/dev/null; then ok "syncthing: listens for devices on the published TCP 22000"
       else fail "syncthing: nothing listens on the published TCP 22000"; fi
       # Its keys and configuration are on the config dataset, written as
-      # 1000:1000 (PUID, PGID).
+      # 24183:24183 (PUID, PGID).
       local owner
       owner=$("${sudo[@]}" stat -c %u:%g /mnt/nvmepool/encrypted-parent/docker-volumes/syncthing/config/cert.pem || true)
-      if [ "$owner" = 1000:1000 ]; then ok "syncthing: its keys are on the config dataset, owned by 1000:1000"
-      else fail "syncthing: its keys on the config dataset are owned by '$owner', not 1000:1000"; fi ;;
+      if [ "$owner" = 24183:24183 ]; then ok "syncthing: its keys are on the config dataset, owned by 24183:24183"
+      else fail "syncthing: its keys on the config dataset are owned by '$owner', not 24183:24183"; fi ;;
+    step-ca)
+      # The CA it created on its first start is on the data dataset, written
+      # as its uid; the directory still belongs to it (nocopy).
+      local owner data=/mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data
+      owner=$("${sudo[@]}" stat -c %u:%g "$data" "$data/certs/root_ca.crt" | sort -u | paste -sd' ' || true)
+      if [ "$owner" = 24184:24184 ]; then ok "step-ca: its CA and its directory on the data dataset belong to 24184:24184"
+      else fail "step-ca: its CA and its directory on the data dataset belong to '$owner', not 24184:24184"; fi ;;
+    minecraft)
+      # The server writes its world and settings as its uid (UID, GID), and
+      # that uid reads the CurseForge key, as the image does when it fetches
+      # the modpack.
+      local owner
+      owner=$("${sudo[@]}" stat -c %u:%g /mnt/nvmepool/encrypted-parent/docker-volumes/minecraft/data/server.properties || true)
+      if [ "$owner" = 24186:24186 ]; then ok "minecraft: its settings are on the data dataset, owned by 24186:24186"
+      else fail "minecraft: its settings on the data dataset are owned by '$owner', not 24186:24186"; fi
+      if compose minecraft exec -T -u 24186:24186 minecraft cat /run/secrets/cf_api_key >/dev/null 2>&1; then
+        ok "minecraft: its uid reads the CurseForge key"
+      else fail "minecraft: its uid cannot read /run/secrets/cf_api_key"; fi ;;
     uptime-kuma)
       # Uptime Kuma reaches the socket proxy by its old container name, and
       # the proxy reads the Docker API with the docker group's gid.

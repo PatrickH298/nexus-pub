@@ -43,6 +43,18 @@ shared_datasets=(/mnt/hddpool/encrypted-parent/bb-media)
 # purpose: it holds Bitwarden's exports, encrypted themselves.
 own_elsewhere=(syncthing:/mnt/hddpool/bitwarden-backups)
 
+# Services with a uid and gid of their own, which nothing else on Nexus uses
+# (infra-ansible's AGENTS.md lists them), as <stack>/<service>=<uid>:<gid>.
+# The compose file sets them with user:, or the image's PUID/PGID or
+# UID/GID. Their datasets belong to them (the inventory's dirs).
+own_uid=(
+  syncthing/syncthing=24183:24183
+  step-ca/step-ca=24184:24184
+  suwayomi/suwayomi=24185:24185
+  minecraft/minecraft=24186:24186
+  authentik-proxy-outpost/authentikproxyoutpost=24187:24187
+)
+
 mapfile -t stacks < <(find . -mindepth 2 -maxdepth 2 \( -name compose.yaml -o -name compose.yml \) \
   -not -path './ci/*' -printf '%h\n' | sed 's|^\./||' | sort)
 if [ "${#stacks[@]}" -eq 0 ]; then
@@ -60,11 +72,13 @@ trap 'rm -rf "$scratch"' EXIT
 shared_json=$(printf '%s\n' "${shared_datasets[@]}" | jq -R . | jq -s .)
 elsewhere_json=$(printf '%s\n' "${own_elsewhere[@]}" | jq -R 'split(":")' \
   | jq -s 'reduce .[] as [$stack, $dev] ({}; .[$stack] += [$dev])')
+own_uid_json=$(printf '%s\n' "${own_uid[@]}" | jq -R 'split("=")' | jq -s 'map({(.[0]): .[1]}) | add')
 
 check() { # <stack> <what must hold> <jq filter printing each offender>
   local stack=$1 what=$2 filter=$3 offenders
   offenders=$(jq -r --arg stack "$stack" --arg dir "$copy" --arg secrets "$scratch/srv-secrets/" \
     --argjson image_hc "$image_hc_json" --argjson shared "$shared_json" --argjson elsewhere "$elsewhere_json" \
+    --argjson own_uid "$own_uid_json" \
     "$filter" <<<"$config")
   if [ -n "$offenders" ]; then
     fail "$stack: $what. Offending:"
@@ -73,6 +87,12 @@ check() { # <stack> <what must hold> <jq filter printing each offender>
     ok "$stack: $what"
   fi
 }
+
+# The uid:gid a service is set to run as: user:, or the image's PUID/PGID or
+# UID/GID (Syncthing's, Minecraft's), or "" for the image's own.
+runs_as='((.value.environment // {}) as $env
+          | .value.user // (if $env.PUID then "\($env.PUID):\($env.PGID)"
+                           elif $env.UID then "\($env.UID):\($env.GID)" else "" end))'
 
 # One-shot services: some service waits for them to finish.
 oneshot='([.services | to_entries[] | .value.depends_on // {} | to_entries[]
@@ -174,6 +194,14 @@ for stack in "${stacks[@]}"; do
     '[.services[] | select(.labels["traefik.enable"] == "true") | .labels["traefik.docker.network"] // empty] as $nets
        | .networks // {} | to_entries[] | select(.value.name | IN($nets[]))
        | select(.value.external != true or (.value.name | startswith("traefik-") | not)) | .key'
+  check "$stack" "services with a uid of their own run as it (own_uid in this script)" \
+    '.services | to_entries[] | ("\($stack)/\(.key)") as $id | select($own_uid[$id])
+       | '"$runs_as"' as $runs | select($runs != $own_uid[$id]) | "\(.key): set to \"\($runs)\", not \($own_uid[$id])"'
+  check "$stack" "services with a uid of their own set by user: mount their volumes with nocopy (Docker would give an empty dataset directory the image's owner)" \
+    '.services | to_entries[] | ("\($stack)/\(.key)") as $id | select($own_uid[$id] and .value.user)
+       | .key as $svc | .value.volumes[]? | select(.type == "volume" and .volume.nocopy != true) | "\($svc): \(.target)"'
+  check "$stack" "no service set to run as uid 1000, many images' default user" \
+    '.services | to_entries[] | select('"$runs_as"' | split(":")[0] == "1000") | .key'
   check "$stack" "no published port for what Traefik serves (it would bypass TLS and the allowlists)" \
     '.services | to_entries[] | select(.value.labels["traefik.enable"] == "true") | .key as $svc
        | [.value.labels | to_entries[] | select(.key | test("^traefik\\.http\\.services\\..*\\.loadbalancer\\.server\\.port$")) | .value] as $served

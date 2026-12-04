@@ -3,8 +3,10 @@
 # TCP 22000, published here and forwarded by the router. Syncthing accepts
 # only the devices it knows, by their certificates.
 #
-# Runs as 1000:1000 (PUID and PGID, the image's defaults), as before
-# infra-ansible. Each folder is its own dataset under group-replicated/syncthing,
+# Runs as 24183:24183 (PUID and PGID), a uid and gid of its own that
+# nothing else on Nexus uses: it holds Syncthing's keys, and 1000 is the
+# image's default, which other images share. Its config and its folders
+# belong to it. Each folder is its own dataset under group-replicated/syncthing,
 # with an off-site copy, apart from bitwarden-backup: hddpool/bitwarden-backups,
 # outside encrypted-parent and unencrypted on purpose (it holds Bitwarden's
 # exports, encrypted themselves), used by this stack alone.
@@ -22,8 +24,8 @@ services:
       STGUIADDRESS: 0.0.0.0:8384
       # No effect in Syncthing 2, which creates no default folder (2.1.7, tested).
       STNODEFAULTFOLDER: "1"
-      PUID: "1000"
-      PGID: "1000"
+      PUID: "24183"
+      PGID: "24183"
     labels:
       - traefik.enable=true
       - traefik.http.services.syncthing.loadbalancer.server.port=8384

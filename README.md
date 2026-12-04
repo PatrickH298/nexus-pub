@@ -203,7 +203,12 @@ approval on the dependency dashboard.
 1. A directory with its `compose.yaml`, following "Compose Stacks for
    infra-ansible" and the checks in
    [`ci/check-compose.sh`](ci/check-compose.sh), which pick up any directory
-   with a compose file.
+   with a compose file. A container that holds a secret, or whose image
+   runs as 1000, gets a uid and gid of its own: the next in infra-ansible's
+   AGENTS.md ("Service uids"), listed there and in `own_uid` in
+   `ci/check-compose.sh`, and owning its datasets' directories. Set by
+   `user:`, it mounts its volumes with `nocopy`: Docker would give an empty
+   dataset directory the image's owner.
 2. Its smoke test: add it to the matrix in
    [`.github/workflows/ci.yml`](.github/workflows/ci.yml), and checks of
    what it does to [`ci/smoke-test.sh`](ci/smoke-test.sh).

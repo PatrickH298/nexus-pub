@@ -2,7 +2,8 @@
 # (forwarded from the internet).
 #
 # The CurseForge API key comes from the vault: infra-ansible writes it to
-# /srv/secrets/minecraft/cf_api_key (root, mode 0400) and places
+# /srv/secrets/minecraft/cf_api_key (owned by 24186, mode 0400: the image
+# reads it as the server's user) and places
 # secrets/cf_api_key here as a link to it. A file, because the key contains
 # "$", which Compose would read as a variable in an environment value.
 #
@@ -19,6 +20,11 @@ services:
     stdin_open: true
     environment:
       EULA: "TRUE"
+      # A uid and gid of its own for the server, not the image's default
+      # (1000), which other images share. The image starts as root, gives
+      # /data to them if it belongs to another uid, then runs as them.
+      UID: "24186"
+      GID: "24186"
       TYPE: "AUTO_CURSEFORGE"
       CF_PAGE_URL: "https://www.curseforge.com/minecraft/modpacks/better-createaeronautics"
       CF_API_KEY_FILE: /run/secrets/cf_api_key
