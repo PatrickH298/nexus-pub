@@ -55,6 +55,18 @@ own_uid=(
   authentik-proxy-outpost/authentikproxyoutpost=24187:24187
 )
 
+# Services slow to start on Nexus, as <stack>/<service>=<seconds>: their
+# health check's start_period is at least that, or Docker marks them
+# unhealthy before they are up, and the daily run, which starts a new
+# container each day, fails. Measured on Nexus during a daily run, with room
+# to spare:
+#  - baikal: its image re-owns its files (3 min).
+# start_period plus the failed checks Docker allows must stay under the
+# stack's wait in infra-ansible (wait_timeout, 600 s by default).
+slow_start=(
+  baikal/baikal=450
+)
+
 mapfile -t stacks < <(find . -mindepth 2 -maxdepth 2 \( -name compose.yaml -o -name compose.yml \) \
   -not -path './ci/*' -printf '%h\n' | sed 's|^\./||' | sort)
 if [ "${#stacks[@]}" -eq 0 ]; then
@@ -73,12 +85,13 @@ shared_json=$(printf '%s\n' "${shared_datasets[@]}" | jq -R . | jq -s .)
 elsewhere_json=$(printf '%s\n' "${own_elsewhere[@]}" | jq -R 'split(":")' \
   | jq -s 'reduce .[] as [$stack, $dev] ({}; .[$stack] += [$dev])')
 own_uid_json=$(printf '%s\n' "${own_uid[@]}" | jq -R 'split("=")' | jq -s 'map({(.[0]): .[1]}) | add')
+slow_start_json=$(printf '%s\n' "${slow_start[@]}" | jq -R 'split("=")' | jq -s 'map({(.[0]): (.[1] | tonumber)}) | add')
 
 check() { # <stack> <what must hold> <jq filter printing each offender>
   local stack=$1 what=$2 filter=$3 offenders
   offenders=$(jq -r --arg stack "$stack" --arg dir "$copy" --arg secrets "$scratch/srv-secrets/" \
     --argjson image_hc "$image_hc_json" --argjson shared "$shared_json" --argjson elsewhere "$elsewhere_json" \
-    --argjson own_uid "$own_uid_json" \
+    --argjson own_uid "$own_uid_json" --argjson slow_start "$slow_start_json" \
     "$filter" <<<"$config")
   if [ -n "$offenders" ]; then
     fail "$stack: $what. Offending:"
@@ -142,6 +155,11 @@ for stack in "${stacks[@]}"; do
                 and ((.value.healthcheck // {}) | (.test == null or .disable == true))) | .key'
   check "$stack" "no image health check switched off" \
     '.services | to_entries[] | select(.value.healthcheck.disable == true) | .key'
+  check "$stack" "services slow to start on Nexus have a start_period that covers it (slow_start in this script)" \
+    'def secs: [scan("([0-9.]+)(h|ms|m|s)") | (.[0] | tonumber) * {"h": 3600, "m": 60, "s": 1, "ms": 0.001}[.[1]]] | add // 0;
+     .services | to_entries[] | ("\($stack)/\(.key)") as $id | select($slow_start[$id])
+       | ((.value.healthcheck.start_period // "0s") | secs) as $period | select($period < $slow_start[$id])
+       | "\(.key): start_period \($period) s, not at least \($slow_start[$id]) s"'
   check "$stack" "every service stops well within 120 seconds of SIGTERM" \
     '.services | to_entries[] | select(((.value.stop_grace_period // "10s") | capture("^((?<m>[0-9]+)m)?((?<s>[0-9]+)s)?$")
        | ((.m // "0" | tonumber) * 60 + (.s // "0" | tonumber))) > 60) | .key'

@@ -27,7 +27,10 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      # The image re-owns its files at each start, before nginx answers:
+      # 3 min on Nexus during the daily run. With the 3 failed checks after
+      # it, under infra-ansible's 600 s wait.
+      start_period: 450s
       start_interval: 2s
     networks:
       # Its way out, as before the move.
