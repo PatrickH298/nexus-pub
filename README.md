@@ -198,6 +198,14 @@ approval on the dependency dashboard.
   the dependency dashboard; `minimumReleaseAgeBehaviour: timestamp-optional`
   has Renovate propose them as soon as it finds them instead. To wait on
   one, leave its pull request open.
+- **Renovate pushes its branches with git**, not through GitHub's API
+  (`platformCommit: disabled`). This repository's commit IDs are SHA-256.
+  Renovate's API path reads them with a pattern made for 40-character IDs,
+  finds no changed file, and creates no branch: every update would stay
+  under *Other Branches* on the dependency dashboard and never become a pull
+  request. The cost is small: Renovate's own commits lose GitHub's
+  *Verified* mark, but the squash merge onto `main` is still signed by
+  GitHub. Remove the setting once Renovate reads SHA-256 IDs there.
 - **Images with no version tag for what Nexus runs** are pinned by digest on
   their moving tag (`latest`, or `main` for ip-valet): Baïkal, LibreSpeed,
   cloudflare-ddns, the Minecraft server and ip-valet. Each new digest is a
