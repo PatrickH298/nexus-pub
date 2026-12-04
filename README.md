@@ -49,8 +49,8 @@ So, for every stack here:
 - **State lives on ZFS datasets.** Every named volume is a bind into the
   stack's own dataset, `nvmepool/encrypted-parent/docker-volumes/<stack>`, or
   its own datasets under `hddpool/encrypted-parent/group-replicated` (Immich's
-  library, Paperless's documents, Komga's replicated manga, Suwayomi's
-  downloads, Syncthing's folders), or a shared dataset made by hand (`bb-media`). One exception:
+  library, Komga's replicated manga, Suwayomi's downloads, Syncthing's
+  folders), or a shared dataset made by hand (`bb-media`). One exception:
   Syncthing's `hddpool/bitwarden-backups`, outside `encrypted-parent` and
   unencrypted on purpose, since it holds Bitwarden's exports, encrypted
   themselves. The inventory lists each stack's datasets, as they are named

@@ -50,6 +50,8 @@ declare -A dir_owner=(
   [/mnt/nvmepool/encrypted-parent/docker-volumes/komga/data]=2002:2000
   [/mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data]=24184:24184
   [/mnt/nvmepool/encrypted-parent/docker-volumes/suwayomi/data]=24185:24185
+  [/mnt/nvmepool/encrypted-parent/docker-volumes/paperless/data]=6952:6952
+  [/mnt/nvmepool/encrypted-parent/docker-volumes/paperless/media]=6952:6952
   [/mnt/hddpool/encrypted-parent/group-replicated/suwayomi/downloads]=24185:24185
   [/mnt/nvmepool/encrypted-parent/docker-volumes/syncthing/config/]=24183:24183
   [/mnt/nvmepool/encrypted-parent/docker-volumes/minecraft/data]=24186:24186
@@ -174,8 +176,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
       secret /srv/secrets/renovate.env root:root 0600 "RENOVATE_TOKEN=$bot_token"$'\n' ;;
     paperless)
       secret /srv/secrets/paperless.env root:root 0600 $'PAPERLESS_SECRET_KEY=ci-secret-key\nPAPERLESS_DBPASS=ci-paperless\n'
-      secret /srv/secrets/paperless-db.env root:root 0600 $'POSTGRES_PASSWORD=ci-paperless\n'
-      "${sudo[@]}" mkdir -p /mnt/hddpool/encrypted-parent/group-replicated/paperless ;;
+      secret /srv/secrets/paperless-db.env root:root 0600 $'POSTGRES_PASSWORD=ci-paperless\n' ;;
   esac
 }
 
@@ -362,6 +363,21 @@ specific_checks() { # <stack>
       owner=$("${sudo[@]}" stat -c %u:%g "$data" "$data/certs/root_ca.crt" | sort -u | paste -sd' ' || true)
       if [ "$owner" = 24184:24184 ]; then ok "step-ca: its CA and its directory on the data dataset belong to 24184:24184"
       else fail "step-ca: its CA and its directory on the data dataset belong to '$owner', not 24184:24184"; fi ;;
+    paperless)
+      # The documents are on the stack's NVMe dataset, not the HDD pool.
+      local media=/mnt/nvmepool/encrypted-parent/docker-volumes/paperless/media
+      if compose paperless exec -T webserver touch /usr/src/paperless/media/ci-document \
+         && "${sudo[@]}" test -f "$media/ci-document"; then
+        ok "paperless: the documents are on the stack's NVMe dataset"
+      else fail "paperless: a file written to its media is not in $media"; fi
+      "${sudo[@]}" rm -f "$media/ci-document"
+      # Rootless: started as 6952, so the image maps no uid, and usermod
+      # never re-owns the application (14 min on Nexus).
+      local log
+      log=$(compose paperless logs --no-color webserver 2>&1 || true)
+      if grep -qF 'running under a user (6952:6952)' <<<"$log" && ! grep -qF 'Mapping UID' <<<"$log"; then
+        ok "paperless: starts as 6952:6952, with no uid mapping"
+      else fail "paperless: did not start rootless as 6952:6952"; fi ;;
     minecraft)
       # The server writes its world and settings as its uid (UID, GID).
       local owner

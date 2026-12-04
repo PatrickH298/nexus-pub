@@ -53,6 +53,7 @@ own_uid=(
   suwayomi/suwayomi=24185:24185
   minecraft/minecraft=24186:24186
   authentik-proxy-outpost/authentikproxyoutpost=24187:24187
+  paperless/webserver=6952:6952
 )
 
 mapfile -t stacks < <(find . -mindepth 2 -maxdepth 2 \( -name compose.yaml -o -name compose.yml \) \

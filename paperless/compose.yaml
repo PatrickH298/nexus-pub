@@ -1,9 +1,10 @@
 # paperless: Paperless-ngx at paperless.holderhub.net, with Redis, Postgres,
 # Gotenberg and Tika. Sign-in through authentik (OpenID Connect).
 #
-# State: Redis, Postgres and Paperless's data on the stack's dataset,
-# nvmepool/encrypted-parent/docker-volumes/paperless; the documents on their own
-# dataset with an off-site copy, hddpool/encrypted-parent/group-replicated/paperless.
+# State: Redis, Postgres, Paperless's data and the documents on the stack's
+# dataset, nvmepool/encrypted-parent/docker-volumes/paperless, which Borg
+# backs up off-site. The documents moved there from the HDD pool
+# (hddpool/encrypted-parent/group-replicated/paperless).
 #
 # Secrets come from the vault, as two files infra-ansible writes:
 #  - /srv/secrets/paperless.env, for Paperless: PAPERLESS_SECRET_KEY,
@@ -52,6 +53,13 @@ services:
   webserver:
     image: ghcr.io/paperless-ngx/paperless-ngx:3.5.1@sha256:8508853b8a0f8394074260957d0be186c8c64f346973b24a7583de4580f306b9
     restart: unless-stopped
+    # Rootless, as 6952:6952, the uid and gid it had before infra-ansible,
+    # which own its data and documents. Started as root with USERMAP_UID,
+    # the image changed its paperless user from 1000 to that uid at every
+    # start, and usermod re-owned the whole application, which belongs to
+    # 1000 in the image: Docker copied each of its files into the new
+    # container first, 14 min on Nexus. Rootless, the image maps nothing.
+    user: "6952:6952"
     depends_on:
       postgress:
         condition: service_healthy
@@ -68,8 +76,6 @@ services:
       PAPERLESS_TIKA_ENABLED: 1
       PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
       PAPERLESS_TIKA_ENDPOINT: http://tika:9998
-      USERMAP_UID: 6952
-      USERMAP_GID: 6952
       PAPERLESS_URL: https://paperless.holderhub.net
       PAPERLESS_ALLOWED_HOSTS: paperless.holderhub.net
       PAPERLESS_CSRF_TRUSTED_ORIGINS: https://paperless.holderhub.net,https://paperless.holderhub.net:48000
@@ -106,14 +112,30 @@ services:
       - paperless
       - traefik-paperless
     volumes:
-      - paperless-data:/usr/src/paperless/data
-      - paperless-media:/usr/src/paperless/media
+      # nocopy: into an empty dataset directory, Docker would copy the
+      # image's directory, and give the directory the image's owner.
+      - type: volume
+        source: paperless-data
+        target: /usr/src/paperless/data
+        volume:
+          nocopy: true
+      - type: volume
+        source: paperless-documents
+        target: /usr/src/paperless/media
+        volume:
+          nocopy: true
       # The image declares these too; unused here, so a tmpfs rather than a
-      # new, empty anonymous volume on every start.
+      # new, empty anonymous volume on every start. Writable by anyone, as
+      # /tmp is (1777): Docker makes a tmpfs root's, 0755, and Paperless,
+      # rootless, refuses to start without a consume directory it can write.
       - type: tmpfs
         target: /usr/src/paperless/consume
+        tmpfs:
+          mode: 01777
       - type: tmpfs
         target: /usr/src/paperless/export
+        tmpfs:
+          mode: 01777
 
   gotenberg:
     image: docker.io/gotenberg/gotenberg:8.25.1@sha256:f9104080d9a7ecab253fb5ebe75100329cf5699c33ec0448f2ea02d885dfde4b
@@ -165,13 +187,15 @@ volumes:
       type: none
       o: bind
       device: /mnt/nvmepool/encrypted-parent/docker-volumes/paperless/data
-  # The documents.
-  paperless-media:
+  # The documents. A volume of a new name for their new place: Docker keeps
+  # the device a volume was created with, so paperless-media, unused now,
+  # still points at the HDD pool.
+  paperless-documents:
     driver: local
     driver_opts:
       type: none
       o: bind
-      device: /mnt/hddpool/encrypted-parent/group-replicated/paperless/media
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/paperless/media
 
 networks:
   # Shared with Traefik alone; Traefik's stack creates it.
