@@ -33,9 +33,11 @@ services:
       - traefik.http.routers.suwayomi-mtls.middlewares=authentik@file
       - traefik.http.routers.suwayomi-mtls.service=suwayomi
     healthcheck:
-      # The image has none. The API answers, 401 included: Suwayomi's own
-      # sign-in, if it is ever turned on, must not make it unhealthy.
-      test: ["CMD-SHELL", "curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:4567/api/v1/settings/about | grep -qxE '200|401'"]
+      # The image has none. The sign-in page: the server renders it itself,
+      # and it answers 200 whatever Suwayomi's own sign-in is set to (Nexus's
+      # server.conf has BASIC_AUTH). The API is no use here: with sign-in on,
+      # it answers 404 to a request without credentials, not 401.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:4567/login.html"]
       interval: 30s
       timeout: 10s
       retries: 3
