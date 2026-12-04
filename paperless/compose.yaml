@@ -1,9 +1,10 @@
 # paperless: Paperless-ngx at paperless.holderhub.net, with Redis, Postgres,
 # Gotenberg and Tika. Sign-in through authentik (OpenID Connect).
 #
-# State: Redis, Postgres and Paperless's data on the stack's dataset,
-# nvmepool/encrypted-parent/docker-volumes/paperless; the documents on their own
-# dataset with an off-site copy, hddpool/encrypted-parent/group-replicated/paperless.
+# State: Redis, Postgres, Paperless's data and the documents on the stack's
+# dataset, nvmepool/encrypted-parent/docker-volumes/paperless, which Borg
+# backs up off-site. The documents moved there from the HDD pool
+# (hddpool/encrypted-parent/group-replicated/paperless).
 #
 # Secrets come from the vault, as two files infra-ansible writes:
 #  - /srv/secrets/paperless.env, for Paperless: PAPERLESS_SECRET_KEY,
@@ -107,7 +108,7 @@ services:
       - traefik-paperless
     volumes:
       - paperless-data:/usr/src/paperless/data
-      - paperless-media:/usr/src/paperless/media
+      - paperless-documents:/usr/src/paperless/media
       # The image declares these too; unused here, so a tmpfs rather than a
       # new, empty anonymous volume on every start.
       - type: tmpfs
@@ -165,13 +166,15 @@ volumes:
       type: none
       o: bind
       device: /mnt/nvmepool/encrypted-parent/docker-volumes/paperless/data
-  # The documents.
-  paperless-media:
+  # The documents. A volume of a new name for their new place: Docker keeps
+  # the device a volume was created with, so paperless-media, unused now,
+  # still points at the HDD pool.
+  paperless-documents:
     driver: local
     driver_opts:
       type: none
       o: bind
-      device: /mnt/hddpool/encrypted-parent/group-replicated/paperless/media
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/paperless/media
 
 networks:
   # Shared with Traefik alone; Traefik's stack creates it.
