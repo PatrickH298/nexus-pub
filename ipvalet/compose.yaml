@@ -17,7 +17,7 @@
 
 services:
   dashboard:
-    image: ghcr.io/patrickh298/ip-valet-dashboard:main@sha256:8c209eb1f9ef59c1066c32e4b2d29a2833def02012065d9e225ea44078c4592a
+    image: ghcr.io/patrickh298/ip-valet-dashboard:main@sha256:af7faf5899cbb382b4dd7446e75ee4868ba9aec04522a561e9d7e7d2ecd6b59a
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
