@@ -171,6 +171,15 @@ Renovate does a pass every hour (`RUN_EVERY_SECONDS`), and logs each one:
 `docker logs renovate-renovate-1` on Nexus. A pass that runs over two hours
 shows the container as unhealthy.
 
+Renovate refuses requests to private addresses
+(`RENOVATE_INTERNAL_HOST_ACCESS: block`), so no repository's settings or
+package files can point it at a service on the LAN. Its Forgejo endpoint is
+always allowed, and so is each host `RENOVATE_HOST_RULES` names:
+`forgejo.holderhub.net`, Forgejo's registry, which resolves to Nexus's LAN
+address. An image on another LAN host needs its name added there. Until then,
+Renovate logs `Blocked HTTP request to an internal host` and leaves that
+image alone.
+
 ## Updates
 
 Renovate ([`renovate.json`](renovate.json)) keeps every image pinned by tag
