@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Deploys stacks the way infra-ansible does on Nexus, then checks each one:
 #  - a copy of the stack's directory, .env with DOCKER_GID (and COMPOSE_FILE
-#    with ci/overlays/<stack>.yaml where the runner lacks Nexus's hardware),
+#    with ci/overlays/<stack>.yaml where the runner lacks Nexus's hardware,
+#    or where Nexus's setting lives in the stack's data),
 #    the files the inventory places (secrets as links to files under
 #    /srv/secrets, with throwaway values), and the dataset directories the
 #    named volumes bind to, owned as the inventory's dirs make them;
@@ -337,7 +338,13 @@ specific_checks() { # <stack>
          && "${sudo[@]}" test -f "$downloads/ci-download" && ! "${sudo[@]}" test -e "$data/downloads/ci-download"; then
         ok "suwayomi: downloads land on the downloads dataset"
       else fail "suwayomi: a file written to its downloads is not on the downloads dataset"; fi
-      "${sudo[@]}" rm -f "$downloads/ci-download" ;;
+      "${sudo[@]}" rm -f "$downloads/ci-download"
+      # Healthy with its own sign-in on (ci/overlays/suwayomi.yaml), as on
+      # Nexus: the API refuses a request without credentials.
+      code=$(compose suwayomi exec -T suwayomi curl -sS -o /dev/null -w '%{http_code}' --max-time 10 \
+        http://127.0.0.1:4567/api/v1/settings/about || true)
+      if [ -n "$code" ] && [ "$code" != 200 ] && [ "$code" != 000 ]; then ok "suwayomi: healthy with its own sign-in on (the API answers $code without credentials)"
+      else fail "suwayomi: its own sign-in is not on (the API answered '$code' without credentials)"; fi ;;
     syncthing)
       # Your devices connect on the published port.
       if timeout 5 bash -c '</dev/tcp/127.0.0.1/22000' 2>/dev/null; then ok "syncthing: listens for devices on the published TCP 22000"
