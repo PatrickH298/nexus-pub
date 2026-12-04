@@ -189,6 +189,15 @@ and digest, and proposes each update as a pull request: one per stack.
 **No image update merges itself**; only CI tooling does. Major updates wait for
 approval on the dependency dashboard.
 
+- **Updates wait 3 days** after their release, so a broken release is
+  usually replaced before it reaches a pull request. Only Docker Hub tells
+  Renovate when an image was published, and a tag pushed there again starts
+  the 3 days again: the Minecraft server's `latest`, rebuilt often, can take
+  longer. Images on GHCR, lscr.io and codeberg.org have no date. Renovate 42
+  and later would hold them back for good, under *Pending Status Checks* on
+  the dependency dashboard; `minimumReleaseAgeBehaviour: timestamp-optional`
+  has Renovate propose them as soon as it finds them instead. To wait on
+  one, leave its pull request open.
 - **Images with no version tag for what Nexus runs** are pinned by digest on
   their moving tag (`latest`, or `main` for ip-valet): Baïkal, LibreSpeed,
   cloudflare-ddns, the Minecraft server and ip-valet. Each new digest is a
