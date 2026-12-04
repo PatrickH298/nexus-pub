@@ -148,9 +148,6 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
       "${sudo[@]}" install -m 0644 "$work/ci-book.cbz" "$book" ;;
     immich)
       secret /srv/secrets/immich.env root:root 0600 $'DB_PASSWORD=ci-immich\nPOSTGRES_PASSWORD=ci-immich\n' ;;
-    minecraft)
-      secret /srv/secrets/minecraft/cf_api_key 24186:24186 0400 'ci-not-a-key'
-      link minecraft secrets/cf_api_key /srv/secrets/minecraft/cf_api_key ;;
     renovate)
       # A repository on the Forgejo the forgejo stack runs, for Renovate to
       # update: an owner, the bot as a collaborator with write access (as on
@@ -359,16 +356,11 @@ specific_checks() { # <stack>
       if [ "$owner" = 24184:24184 ]; then ok "step-ca: its CA and its directory on the data dataset belong to 24184:24184"
       else fail "step-ca: its CA and its directory on the data dataset belong to '$owner', not 24184:24184"; fi ;;
     minecraft)
-      # The server writes its world and settings as its uid (UID, GID), and
-      # that uid reads the CurseForge key, as the image does when it fetches
-      # the modpack.
+      # The server writes its world and settings as its uid (UID, GID).
       local owner
       owner=$("${sudo[@]}" stat -c %u:%g /mnt/nvmepool/encrypted-parent/docker-volumes/minecraft/data/server.properties || true)
       if [ "$owner" = 24186:24186 ]; then ok "minecraft: its settings are on the data dataset, owned by 24186:24186"
-      else fail "minecraft: its settings on the data dataset are owned by '$owner', not 24186:24186"; fi
-      if compose minecraft exec -T -u 24186:24186 minecraft cat /run/secrets/cf_api_key >/dev/null 2>&1; then
-        ok "minecraft: its uid reads the CurseForge key"
-      else fail "minecraft: its uid cannot read /run/secrets/cf_api_key"; fi ;;
+      else fail "minecraft: its settings on the data dataset are owned by '$owner', not 24186:24186"; fi ;;
     uptime-kuma)
       # Uptime Kuma reaches the socket proxy by its old container name, and
       # the proxy reads the Docker API with the docker group's gid.

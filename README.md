@@ -101,7 +101,6 @@ writes them to `/srv/secrets`:
 | `vault_ipvalet_dashboard_api_key` | ipvalet | The dashboard's admin key |
 | `vault_ipvalet_unifi_worker_key` | ipvalet | The UniFi worker's key |
 | `vault_ipvalet_unifi_controller_key` | ipvalet | A UniFi Network API key for the router |
-| `vault_minecraft_cf_api_key` | minecraft | The CurseForge API key |
 | `vault_paperless_db_password` | paperless | The database password (PAPERLESS_DBPASS and POSTGRES_PASSWORD) |
 | `vault_paperless_secret_key` | paperless | PAPERLESS_SECRET_KEY |
 | `vault_paperless_oidc_providers` | paperless | PAPERLESS_SOCIALACCOUNT_PROVIDERS: the JSON with authentik's client id and secret |
