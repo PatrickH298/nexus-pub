@@ -68,6 +68,14 @@ slow_start=(
   baikal/baikal=450
 )
 
+# Services that send people to an address of their own, from a setting, as
+# <stack>/<service>=<variable>: the setting is https:// and the host of one of
+# the service's Traefik routers. Sign-in returns people to that address, so
+# any other breaks it.
+public_url=(
+  ipvalet/dashboard=IPVALET_DASHBOARD_PUBLIC_URL
+)
+
 mapfile -t stacks < <(find . -mindepth 2 -maxdepth 2 \( -name compose.yaml -o -name compose.yml \) \
   -not -path './ci/*' -printf '%h\n' | sed 's|^\./||' | sort)
 if [ "${#stacks[@]}" -eq 0 ]; then
@@ -87,12 +95,13 @@ elsewhere_json=$(printf '%s\n' "${own_elsewhere[@]}" | jq -R 'split(":")' \
   | jq -s 'reduce .[] as [$stack, $dev] ({}; .[$stack] += [$dev])')
 own_uid_json=$(printf '%s\n' "${own_uid[@]}" | jq -R 'split("=")' | jq -s 'map({(.[0]): .[1]}) | add')
 slow_start_json=$(printf '%s\n' "${slow_start[@]}" | jq -R 'split("=")' | jq -s 'map({(.[0]): (.[1] | tonumber)}) | add')
+public_url_json=$(printf '%s\n' "${public_url[@]}" | jq -R 'split("=")' | jq -s 'map({(.[0]): .[1]}) | add')
 
 check() { # <stack> <what must hold> <jq filter printing each offender>
   local stack=$1 what=$2 filter=$3 offenders
   offenders=$(jq -r --arg stack "$stack" --arg dir "$copy" --arg secrets "$scratch/srv-secrets/" \
     --argjson image_hc "$image_hc_json" --argjson shared "$shared_json" --argjson elsewhere "$elsewhere_json" \
-    --argjson own_uid "$own_uid_json" --argjson slow_start "$slow_start_json" \
+    --argjson own_uid "$own_uid_json" --argjson slow_start "$slow_start_json" --argjson public_url "$public_url_json" \
     "$filter" <<<"$config")
   if [ -n "$offenders" ]; then
     fail "$stack: $what. Offending:"
@@ -221,6 +230,13 @@ for stack in "${stacks[@]}"; do
        | .key as $svc | .value.volumes[]? | select(.type == "volume" and .volume.nocopy != true) | "\($svc): \(.target)"'
   check "$stack" "no service set to run as uid 1000, many images' default user" \
     '.services | to_entries[] | select('"$runs_as"' | split(":")[0] == "1000") | .key'
+  check "$stack" "services with an address of their own have their router's host there (public_url in this script)" \
+    '.services | to_entries[] | ("\($stack)/\(.key)") as $id | select($public_url[$id]) | .key as $svc
+       | (.value.environment // {})[$public_url[$id]] as $url
+       | [.value.labels // {} | to_entries[] | select(.key | test("^traefik\\.http\\.routers\\.[^.]+\\.rule$"))
+          | .value | scan("Host\\(`([^`]+)`\\)")[0] | "https://\(.)"] as $routed
+       | select(($url // "") | IN($routed[]) | not)
+       | "\($svc): \($public_url[$id])=\($url // "unset"), routers serve \($routed | unique | join(", "))"'
   check "$stack" "no published port for what Traefik serves (it would bypass TLS and the allowlists)" \
     '.services | to_entries[] | select(.value.labels["traefik.enable"] == "true") | .key as $svc
        | [.value.labels | to_entries[] | select(.key | test("^traefik\\.http\\.services\\..*\\.loadbalancer\\.server\\.port$")) | .value] as $served
