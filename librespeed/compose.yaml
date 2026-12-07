@@ -6,7 +6,7 @@
 
 services:
   librespeed:
-    image: lscr.io/linuxserver/librespeed:latest@sha256:d0bd6c437360b1954620b5ce669a8a57846311407a6cc86b45cf2ab0acf9f7a8
+    image: lscr.io/linuxserver/librespeed:latest@sha256:e01c4d162b5ca96546ff072d1337e909ef05c60b79cf704e9ee26fbd57712576
     restart: unless-stopped
     environment:
       - PUID=6128
