@@ -6,8 +6,8 @@
 #    the files the inventory places (secrets as links to files under
 #    /srv/secrets, with throwaway values), and the dataset directories the
 #    named volumes bind to, owned as the inventory's dirs make them;
-#  - the networks other stacks create (Traefik's traefik-<app>, internal;
-#    alert-apps), made first;
+#  - the networks other stacks create (Traefik's traefik-<app> and Apprise's
+#    apprise-<app>, internal; forgejo-apps), made first;
 #  - `docker compose up --detach --wait`: every container healthy;
 #  - no anonymous volume, which each daily run would start empty;
 #  - Traefik can reach each routed service over its network;
@@ -20,7 +20,7 @@
 # exists and is not its own.
 #
 #   ci/smoke-test.sh                 every stack that can start here
-#   ci/smoke-test.sh alert bytedav   those stacks
+#   ci/smoke-test.sh apprise bytedav those stacks
 #   KEEP_RUNNING=1                   leave everything up afterwards
 #   SKIP_PULL=1                      use the images already present
 #   DOCKERHUB_MIRROR=mirror.gcr.io   pull Docker Hub's images from a mirror
@@ -46,7 +46,6 @@ not_here=(authentik-proxy-outpost cloudflareddns ipvalet)
 # Owners of dataset directories, as Nexus's inventory creates them (dirs).
 # Anything else: root.
 declare -A dir_owner=(
-  [/mnt/nvmepool/encrypted-parent/docker-volumes/alert/data]=5945:5945
   [/mnt/nvmepool/encrypted-parent/docker-volumes/komga/data]=2002:2000
   [/mnt/nvmepool/encrypted-parent/docker-volumes/step-ca/data]=24184:24184
   [/mnt/nvmepool/encrypted-parent/docker-volumes/suwayomi/data]=24185:24185
@@ -149,6 +148,14 @@ png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4
 with zipfile.ZipFile(sys.argv[1], "w") as z:
     z.writestr("001.png", png)' "$work/ci-book.cbz"
       "${sudo[@]}" install -m 0644 "$work/ci-book.cbz" "$book" ;;
+    apprise)
+      # Throwaway keys in Pushover's formats: 30 letters and digits each, and
+      # the E2EE key's 64 hex characters.
+      local user token key
+      user=$(printf '%-30s' ciuser | tr ' ' 0)
+      token=$(printf '%-30s' citoken | tr ' ' 0)
+      key=$(printf 'c1%.0s' $(seq 32))
+      secret /srv/secrets/apprise.env root:root 0600 "APPRISE_STATELESS_URLS=pover://$user@$token?key=$key"$'\n' ;;
     immich)
       secret /srv/secrets/immich.env root:root 0600 $'DB_PASSWORD=ci-immich\nPOSTGRES_PASSWORD=ci-immich\n' ;;
     renovate)
@@ -218,11 +225,12 @@ deploy() { # <stack>
     "${sudo[@]}" chown "${dir_owner[$dev]:-0:0}" "$dev"
   done < <(jq -r '.volumes // {} | .[] | .driver_opts.device // empty' <<<"$config")
 
-  # Networks other stacks create: Traefik's (internal), alert-apps.
+  # Networks other stacks create: Traefik's and Apprise's (internal),
+  # forgejo-apps.
   local net
   while IFS= read -r net; do
     docker network inspect "$net" >/dev/null 2>&1 && continue
-    if [[ $net == traefik-* ]]; then docker network create --internal "$net" >/dev/null
+    if [[ $net == traefik-* || $net == apprise-* ]]; then docker network create --internal "$net" >/dev/null
     else docker network create "$net" >/dev/null; fi
     created_nets+=("$net")
   done < <(jq -r '.networks // {} | .[] | select(.external == true) | .name' <<<"$config")
@@ -291,11 +299,82 @@ generic_checks() { # <stack>
 specific_checks() { # <stack>
   local code
   case $1 in
-    alert)
-      # Beszel and Uptime Kuma reach Gotify by its old container name.
-      code=$(docker run --rm --network alert-apps "$curl_image" -sS -o /dev/null -w '%{http_code}' --max-time 10 http://alert/health || true)
-      if [ "$code" = 200 ]; then ok "alert: Gotify answers as \"alert\" on alert-apps"
-      else fail "alert: Gotify as \"alert\" on alert-apps answered '$code'"; fi ;;
+    apprise)
+      # The applications reach it as "apprise" on their own networks: one of
+      # compose.yaml's, and one an overlay adds, as infra-private's does.
+      local net
+      for net in apprise-beszel apprise-example; do
+        code=$(docker run --rm --network "$net" "$curl_image" -sS -o /dev/null -w '%{http_code}' --max-time 10 \
+          http://apprise:8000/status || true)
+        if [ "$code" = 200 ]; then ok "apprise: answers as \"apprise\" on $net"
+        else fail "apprise: as \"apprise\" on $net answered '$code'"; fi
+      done
+      apprise_api() { docker run --rm --network apprise-beszel "$curl_image" -sS -o /dev/null -w '%{http_code}' --max-time 15 "$@" || true; }
+      # A caller's own URLs: only Pushover's are accepted, so no application
+      # can have Apprise post to the LAN or the internet.
+      code=$(apprise_api -H 'Content-Type: application/json' -d '{"urls": "json://10.255.255.1/", "body": "ci"}' \
+        http://apprise:8000/notify)
+      if [ "$code" = 400 ]; then ok "apprise: refuses to send anywhere but Pushover"
+      else fail "apprise: a caller's json:// URL answered '$code', not 400"; fi
+      # Nothing stored: no caller reads or replaces the Pushover keys.
+      code=$(apprise_api -d 'urls=pover://ci@ci' http://apprise:8000/add/ci)/$(apprise_api -X POST http://apprise:8000/get/ci)
+      if [ "$code" = 403/403 ]; then ok "apprise: stores no configuration, and shows none"
+      else fail "apprise: /add and /get answered '$code', not 403/403"; fi
+      # No attachments: Pushover's encryption does not cover them.
+      local status
+      status=$(docker run --rm --network apprise-beszel "$curl_image" -fsS --max-time 10 -H 'Accept: application/json' \
+        http://apprise:8000/status || true)
+      if jq -e '.attach_lock == true and .stateful_enabled == false' <<<"$status" >/dev/null 2>&1; then
+        ok "apprise: takes no attachments, and has no stored configuration"
+      else fail "apprise: attachments or stored configuration are on: $status"; fi
+      # What it sends to Pushover is end-to-end encrypted with the key in its
+      # URL: Apprise in the image, with its cryptography package, sends a
+      # notification to a stand-in for Pushover's API, which decrypts it.
+      # Apprise would send plain text, with a warning, without the package
+      # or the key.
+      local e2ee
+      e2ee=$(compose apprise exec -T apprise python3 -I - <<'PY' 2>&1 || true
+import base64, gzip, os, sys, urllib.parse
+import apprise
+from apprise.plugins import pushover
+from cryptography.hazmat.primitives import hashes, hmac, padding
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+sent = []
+class Reply:
+    status_code = 200
+    content = b'{"status": 1}'
+def post(url, data=None, **kwargs):
+    sent.append(data)
+    return Reply()
+pushover.requests.post = post
+
+url = os.environ["APPRISE_STATELESS_URLS"]
+key = bytes.fromhex(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["key"][0])
+notifier = apprise.Apprise()
+notifier.add(url)
+if not notifier.notify(title="ci title", body="ci body") or not sent:
+    sys.exit("nothing sent")
+
+def decrypt(value):
+    raw = base64.b64decode(value)
+    iv, ciphertext, tag = raw[:16], raw[16:-32], raw[-32:]
+    mac = hmac.HMAC(key, hashes.SHA256())
+    mac.update(iv + ciphertext)
+    mac.verify(tag)
+    decryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
+    unpadder = padding.PKCS7(128).unpadder()
+    padded = decryptor.update(ciphertext) + decryptor.finalize()
+    return gzip.decompress(unpadder.update(padded) + unpadder.finalize()).decode()
+
+form = sent[0]
+if str(form.get("encrypted")) != "1" or decrypt(form["message"]) != "ci body" or decrypt(form["title"]) != "ci title":
+    sys.exit("not encrypted with the key")
+print("encrypted")
+PY
+)
+      if [ "$e2ee" = encrypted ]; then ok "apprise: what it sends to Pushover is encrypted with the E2EE key"
+      else fail "apprise: what it sends to Pushover is not end-to-end encrypted: $e2ee"; fi ;;
     bytedav)
       local ip
       ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "traefik-bytedav").IPAddress}}' "$(compose bytedav ps -q bytedav)")

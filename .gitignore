@@ -1,11 +1,12 @@
 # Per-host files, which infra-ansible writes or places on every deployment
 # (README.md, "How Nexus runs these stacks"). Never committed: .env holds the
-# host's settings, and secrets/ and bytedav's htpasswd link to the vault's
-# files.
+# host's settings, secrets/ and bytedav's htpasswd link to the vault's files,
+# and Apprise's compose.private.yaml names the private stacks.
 .env
 /*/secrets/*
 !/*/secrets/README.md
 /bytedav/htpasswd
+/apprise/compose.private.yaml
 
 # Editors and OS
 .DS_Store

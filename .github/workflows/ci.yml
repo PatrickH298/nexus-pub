@@ -86,7 +86,7 @@ jobs:
       fail-fast: false
       matrix:
         stack:
-          - alert
+          - apprise
           - baikal
           - beszel
           - bytedav

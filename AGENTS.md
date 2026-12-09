@@ -42,9 +42,12 @@ Nexus's private stacks live in infra-private: never name them here.
   directory, and give the directory the image's owner. No service is set
   to run as 1000, many images' default user. Uptime Kuma keeps its image's: its embedded MariaDB runs as
   1000, which Uptime Kuma fixes.
-- **Names other containers use are an interface.** The aliases `alert`,
-  `dockerproxy-kuma`, `authentik-proxy-outpost` and `forgejo`; the networks
-  `alert-apps`, `forgejo-apps` and `traefik-<app>`. Traefik's networks are
+- **Names other containers use are an interface.** The service `apprise`;
+  the aliases `dockerproxy-kuma`, `authentik-proxy-outpost` and `forgejo`;
+  the networks `apprise-<app>`, `forgejo-apps` and `traefik-<app>`. The
+  apprise stack creates Apprise's networks (the private stacks' come from
+  infra-private's `compose.private.yaml`), internal, one per application,
+  which declares its own external. Traefik's networks are
   created by Nexus's networks file in infra-ansible
   (`files/nexus/traefik/compose.override.yaml`): a stack declares its network
   external, by that name, and repeats the name in `traefik.docker.network`.
@@ -53,6 +56,12 @@ Nexus's private stacks live in infra-private: never name them here.
   this repository: `traefik-ha` is 172.18.200.0/24 and `traefik-ipvalet`
   172.18.201.0/24, Traefik at `.2`. Home Assistant's `trusted_proxies` and
   ip-valet's `IPVALET_DASHBOARD_TRUSTED_PROXIES` name those addresses.
+- **Apprise sends to Pushover only, stores nothing and takes no
+  attachments** (`APPRISE_ALLOW_SERVICES`, `APPRISE_STATEFUL_MODE`,
+  `APPRISE_ATTACH_SIZE`): any application on its networks can call it, so
+  these settings are what stop one from sending elsewhere or reading the
+  Pushover keys. The smoke test checks each, and that what it sends is
+  end-to-end encrypted.
 - **No image update merges itself** (`renovate.json`); only CI tooling does.
   Postgres never jumps a major version; Immich's database image changes only
   by hand; the authentik outpost never runs ahead of authentik.

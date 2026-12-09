@@ -1,6 +1,6 @@
 # uptime-kuma: Uptime Kuma at uptime.holderhub.net, and a Docker socket proxy
 # that lets it read containers' states and nothing else. It sends alerts to
-# Gotify over alert-apps, which the alert stack creates.
+# Apprise over apprise-uptime-kuma, which the apprise stack creates.
 
 services:
   dockerproxy:
@@ -62,7 +62,7 @@ services:
     networks:
       - traefik-uptime-kuma
       - uptime-kuma
-      - alert-apps
+      - apprise-uptime-kuma
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3001"]
       interval: 30s
@@ -94,7 +94,7 @@ networks:
     name: traefik-uptime-kuma
   # The stack's own: Uptime Kuma's way out, and the socket proxy.
   uptime-kuma:
-  # The alert stack creates it.
-  alert-apps:
+  # Shared with Apprise alone; the apprise stack creates it.
+  apprise-uptime-kuma:
     external: true
-    name: alert-apps
+    name: apprise-uptime-kuma

@@ -22,7 +22,6 @@ fail() { printf 'FAIL: %s\n' "$*"; status=1; }
 # Services whose health check is the image's own HEALTHCHECK, which compose
 # config does not show. ci/smoke-test.sh checks that each reports healthy.
 image_healthcheck=(
-  alert/gotify
   authentik-proxy-outpost/authentikproxyoutpost
   immich/immich-server
   immich/immich-machine-learning
@@ -54,6 +53,7 @@ own_uid=(
   minecraft/minecraft=24186:24186
   authentik-proxy-outpost/authentikproxyoutpost=24187:24187
   paperless/webserver=6952:6952
+  apprise/apprise=24189:24189
 )
 
 # Services slow to start on Nexus, as <stack>/<service>=<seconds>: their
@@ -222,6 +222,16 @@ for stack in "${stacks[@]}"; do
     '[.services[] | select(.labels["traefik.enable"] == "true") | .labels["traefik.docker.network"] // empty] as $nets
        | .networks // {} | to_entries[] | select(.value.name | IN($nets[]))
        | select(.value.external != true or (.value.name | startswith("traefik-") | not)) | .key'
+  # Apprise's networks are like Traefik's: the apprise stack creates one per
+  # application, with no route out, and each application joins its own.
+  if [ "$stack" = apprise ]; then
+    check "$stack" "its networks for the applications are internal, named apprise-<app>" \
+      '.networks // {} | to_entries[] | select(.value.name | startswith("apprise-"))
+         | select(.value.internal != true or .value.external == true or .key != .value.name) | .key'
+  else
+    check "$stack" "Apprise's networks are external: the apprise stack creates them" \
+      '.networks // {} | to_entries[] | select(.value.name | startswith("apprise-")) | select(.value.external != true) | .key'
+  fi
   check "$stack" "services with a uid of their own run as it (own_uid in this script)" \
     '.services | to_entries[] | ("\($stack)/\(.key)") as $id | select($own_uid[$id])
        | '"$runs_as"' as $runs | select($runs != $own_uid[$id]) | "\(.key): set to \"\($runs)\", not \($own_uid[$id])"'

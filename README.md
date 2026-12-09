@@ -9,7 +9,7 @@ Nexus's private stacks are in infra-private.
 
 | Stack | What | Reached at |
 | --- | --- | --- |
-| [`alert`](alert/compose.yaml) | Gotify: the notifications Beszel and Uptime Kuma send | alert.holderhub.net |
+| [`apprise`](apprise/compose.yaml) | Apprise: the applications' notifications, to Pushover, end-to-end encrypted ([below](#notifications)) | The applications, each on its own network |
 | [`authentik-proxy-outpost`](authentik-proxy-outpost/compose.yaml) | authentik's proxy outpost, behind Traefik's `authentik@file` | Traefik only |
 | [`baikal`](baikal/compose.yaml) | Baïkal: CalDAV and CardDAV | baikal.holderhub.net |
 | [`beszel`](beszel/compose.yaml) | Beszel's hub, and its agent on Nexus (host, disks, ZFS, containers) | beszel.holderhub.net |
@@ -77,11 +77,14 @@ So, for every stack here:
   `traefik-ha` (172.18.200.0/24, Traefik at 172.18.200.2) and
   `traefik-ipvalet` (172.18.201.0/24, at 172.18.201.2). 172.18.200.0 to
   172.18.250.255 is reserved for this repository's fixed subnets.
+- **Apprise's networks:** each application that sends notifications joins
+  `apprise-<app>`, a network it shares with Apprise alone, which the apprise
+  stack creates ([Notifications](#notifications)). They have no route out
+  either.
 - **Container names** are `<stack>-<service>-1`. Where something reached a
   container by its old `container_name`, a network alias keeps that name:
-  `alert` (Gotify, for the apps' notification settings), `dockerproxy-kuma`
-  (Uptime Kuma's Docker host) and `authentik-proxy-outpost` (Traefik's
-  `AUTHENTIK_OUTPOST_URL`). Forgejo, once `forgejo`, keeps that name on
+  `dockerproxy-kuma` (Uptime Kuma's Docker host) and `authentik-proxy-outpost`
+  (Traefik's `AUTHENTIK_OUTPOST_URL`). Forgejo, once `forgejo`, keeps that name on
   `forgejo-apps`, the network Renovate reaches it on.
 - **A merged change reaches Nexus** at the next daily run (05:00
   America/New_York), or at once with `infra-run sync nexus` on Pi. A sync gives
@@ -94,6 +97,7 @@ writes them to `/srv/secrets`:
 
 | Variable | Stack | What |
 | --- | --- | --- |
+| `vault_apprise_pushover_token` | apprise | The token of the Pushover application Nexus's applications send through ([Notifications](#notifications)). The user key and E2EE key are Pi's: `vault_pushover_user` and `vault_pushover_e2ee_key`, in `group_vars/all` |
 | `vault_authentik_outpost_token` | authentik-proxy-outpost | The outpost's token, from authentik (Outposts) |
 | `vault_bytedav_htpasswd` | bytedav | The whole htpasswd file (`htpasswd -nB <user>`) |
 | `vault_cloudflare_ddns_token` | cloudflareddns | A Cloudflare token for this only: Zone / Zone / Read and Zone / DNS / Edit on holderhub.net |
@@ -150,6 +154,89 @@ Afterwards:
   `docs/deploying.md`).
 - **This repository's `develop` branch** still holds a secret in its history
   (Paperless's old client secret, revoked): delete the branch.
+
+## Notifications
+
+The apprise stack sends the applications' notifications to Pushover,
+end-to-end encrypted: Pushover's servers see a notification's priority and
+sound, but not its title, text or link. Pushover's apps decrypt them with the
+key entered there.
+
+- **Each application has its own network to Apprise,** `apprise-<app>`,
+  internal, which the apprise stack creates. On one shared network, every
+  application could reach every other on any port, around Traefik's
+  allowlists and sign-in. An application posts JSON or a form with `body`
+  and, optionally, `title` to `http://apprise:8000/notify`.
+- **Apprise sends to Pushover only** (`APPRISE_ALLOW_SERVICES`). A caller may
+  pass URLs of its own, but any other service's are refused: no application
+  can use Apprise to reach the LAN or the internet.
+- **It stores nothing.** Every notification goes to the URL in
+  `APPRISE_STATELESS_URLS`, which infra-ansible writes from the vault. No
+  caller can read it or replace it: Apprise refuses `/add` and `/get`, and has
+  no web interface. Nothing on disk belongs to it.
+- **No attachments:** Pushover's encryption does not cover them.
+- **Nothing is queued.** A notification sent while Nexus cannot reach
+  Pushover (the internet or Panda's DNS is down) is lost; the application logs
+  the failure. Gotify kept them.
+- **Encryption needs the key and a package.** Without `key=` in its URL, or
+  without its image's `cryptography` package, Apprise sends plain text, with
+  only a warning in its log. The inventory always builds the URL with the
+  key, and the smoke test sends a notification through the image's own
+  Apprise and decrypts it, so an image without the package fails CI.
+
+Nexus's applications send through a Pushover application of their own
+(pushover.net, *Create an Application/API Token*), whose token is
+`vault_apprise_pushover_token`: a noisy application cannot use up Pi's monthly
+messages, and the token can be revoked alone. The user key and E2EE key are
+Pi's, so the notifications reach the same devices.
+
+### Connecting an application
+
+1. **Its network,** in [`apprise/compose.yaml`](apprise/compose.yaml): under
+   the apprise service's `networks`, and at the top level with
+   `name: apprise-<app>` and `internal: true`. A private stack's goes in
+   infra-private's `files/nexus/apprise/compose.private.yaml` instead, the same
+   way; the inventory places it beside the compose file.
+2. **In the application's compose file,** that network, external, by that
+   name. Apprise's network gives no route out: an application that needs one
+   keeps a network of its own for it.
+3. **Its notification settings,** pointed at `http://apprise:8000/notify`.
+
+The apprise stack starts before the applications here, and the private stacks
+start after every stack here, so each network exists before its application
+starts. Settings that work:
+
+| Application | Setting |
+| --- | --- |
+| Beszel | Settings, Notifications, a webhook URL: `generic://apprise:8000/notify?template=json&messagekey=body&disabletls=yes` (Shoutrrr's generic webhook, with the text under `body`) |
+| Uptime Kuma | A *Webhook* notification: Post URL `http://apprise:8000/notify?:msg=body`, Request Body *Preset - application/json*, Additional Headers `{"X-Apprise-Title": "Uptime Kuma"}`. `?:msg=body` has Apprise read the text from the payload's `msg` |
+
+### Retiring Gotify
+
+Apprise replaces the alert stack (Gotify). Before the change reaches Nexus:
+
+1. **The Pushover application** and its token in the vault,
+   `vault_apprise_pushover_token`.
+2. **infra-private:** `files/nexus/apprise/compose.private.yaml`, which must
+   exist even with no private stack on it (`networks: {}` then). No private
+   stack may still join `alert-apps`: it would not start.
+3. **Merge this repository's change and infra-ansible's together.** Each names
+   the other's stacks; a run with only one of them fails before it stops
+   anything.
+
+After the first run that deploys it:
+
+1. **Beszel and Uptime Kuma:** replace each Gotify notification with Apprise's
+   (the table above), and send a test.
+2. **The old networks:** `docker network ls` on Nexus, then
+   `docker network rm alert-apps`, and `traefik-alert` if it is still there.
+   Gotify stops before Beszel and Uptime Kuma leave `alert-apps`, so Compose
+   cannot remove it then; nothing uses either afterwards.
+3. **Gotify's data** stays on `nvmepool/encrypted-parent/docker-volumes/alert`,
+   which Ansible never destroys. Destroy it by hand once nothing in it is
+   needed.
+4. **`alert.holderhub.net`:** its DNS record, and any monitor of it in Uptime
+   Kuma, can go.
 
 ## Renovate
 
@@ -240,7 +327,8 @@ approval on the dependency dashboard.
    [`.github/workflows/ci.yml`](.github/workflows/ci.yml), and checks of
    what it does to [`ci/smoke-test.sh`](ci/smoke-test.sh).
 3. Behind Traefik: its network in Nexus's networks file in infra-ansible,
-   declared external here.
+   declared external here. Sending notifications: its network to Apprise
+   ([Connecting an application](#connecting-an-application)).
 4. Its entry in Nexus's inventory, with `path: <directory>` and its datasets
    (on the scratch disk: `mounts` and `host_dirs`), then
    `infra-run sync nexus`. infra-ansible's `docs/firewall.md` gets any new
@@ -265,7 +353,8 @@ in [`.github/rulesets/main.json`](.github/rulesets/main.json):
   and the router) and are checked statically only:
   authentik-proxy-outpost, cloudflareddns and ipvalet. Where a runner lacks
   Nexus's hardware, `ci/overlays/<stack>.yaml` takes it out (GPU, disks), and
-  Minecraft runs a plain server instead of the modpack. Renovate's starts
+  Minecraft runs a plain server instead of the modpack. Apprise's overlay
+  stands in for the private stacks' networks. Renovate's starts
   Forgejo first, with a bot, its token and a repository holding an old image,
   and checks that a pass opens a pull request there.
 
@@ -278,7 +367,7 @@ ci/check-compose.sh
 ```
 
 ```bash
-ci/smoke-test.sh alert bytedav
+ci/smoke-test.sh apprise bytedav
 ```
 
 `KEEP_RUNNING=1` leaves the stacks running, `SKIP_PULL=1` uses the images

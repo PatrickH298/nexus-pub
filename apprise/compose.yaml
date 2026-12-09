@@ -1,0 +1,74 @@
+# apprise: Apprise's API, which sends the applications' notifications to
+# Pushover, end-to-end encrypted. Nothing else: it sends only to Pushover,
+# stores nothing and has no web interface (README.md, "Notifications").
+#
+# Each application that sends notifications shares a network with Apprise
+# alone, apprise-<app>, which this stack creates (so it starts before them in
+# Nexus's inventory), and posts to http://apprise:8000/notify. The private
+# stacks' networks are in compose.private.yaml, which the inventory places
+# from infra-private.
+#
+# The Pushover URL, with the application token, the user key and the E2EE
+# key, comes from the vault: infra-ansible writes /srv/secrets/apprise.env.
+
+services:
+  apprise:
+    image: caronc/apprise:2.4.0@sha256:f45f635d939ec647b5f99a410020ee8fc17eea122290137072d3b5825af0703f
+    restart: unless-stopped
+    # A uid of its own: it holds the Pushover keys, and the image's would be
+    # 1000. Nothing on disk belongs to it.
+    user: "24189:24189"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512M
+    pids_limit: 128
+    env_file:
+      # APPRISE_STATELESS_URLS=pover://<user key>@<token>?key=<E2EE key>
+      - path: /srv/secrets/apprise.env
+        required: true
+    environment:
+      TZ: America/New_York
+      # Pushover only: a caller that passes URLs of its own cannot make
+      # Apprise send anywhere else, to the LAN, or to the internet for an
+      # application whose networks have no route out.
+      APPRISE_ALLOW_SERVICES: pover
+      # Every notification goes to APPRISE_STATELESS_URLS. Nothing is
+      # stored, so no caller can read or replace the Pushover keys.
+      APPRISE_STATEFUL_MODE: disabled
+      # Pushover's end-to-end encryption does not cover attachments.
+      APPRISE_ATTACH_SIZE: "0"
+      APPRISE_API_ONLY: "yes"
+      APPRISE_WORKER_COUNT: "1"
+      # Its networks are IPv4 only. Set to any value, it is on.
+      IPV4_ONLY: "yes"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8000/status"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    # The image's volumes and its runtime files: nothing to keep.
+    tmpfs:
+      - /config
+      - /attach
+      - /plugin
+      - /tmp
+    networks:
+      apprise: {}
+      apprise-beszel: {}
+      apprise-uptime-kuma: {}
+
+networks:
+  # Apprise's own: its way out, to Pushover.
+  apprise:
+  # One per application, shared with Apprise alone: no route out, and no
+  # application reaches another through it. Each application declares its
+  # network external, by this name.
+  apprise-beszel:
+    name: apprise-beszel
+    internal: true
+  apprise-uptime-kuma:
+    name: apprise-uptime-kuma
+    internal: true

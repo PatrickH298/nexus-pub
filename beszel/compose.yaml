@@ -1,7 +1,7 @@
 # beszel: the Beszel hub at beszel.holderhub.net, and its agent on Nexus itself,
 # which reports the host, its disks (S.M.A.R.T.), ZFS and containers. The two
-# talk over a Unix socket in a shared volume. The hub sends alerts to Gotify
-# over alert-apps, which the alert stack creates.
+# talk over a Unix socket in a shared volume. The hub sends alerts to Apprise
+# over apprise-beszel, which the apprise stack creates.
 
 services:
   beszel:
@@ -25,7 +25,8 @@ services:
       - traefik.http.routers.beszel-mtls.service=beszel
     networks:
       - traefik-beszel
-      - alert-apps
+      - beszel
+      - apprise-beszel
     volumes:
       - beszel-data:/beszel_data
       - beszel-socket:/beszel_socket
@@ -116,7 +117,9 @@ networks:
   traefik-beszel:
     external: true
     name: traefik-beszel
-  # The alert stack creates it.
-  alert-apps:
+  # The stack's own: the hub's way out.
+  beszel:
+  # Shared with Apprise alone; the apprise stack creates it.
+  apprise-beszel:
     external: true
-    name: alert-apps
+    name: apprise-beszel

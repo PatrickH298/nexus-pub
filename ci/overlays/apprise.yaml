@@ -1,0 +1,13 @@
+# CI only (ci/smoke-test.sh): stands in for compose.private.yaml, which
+# Nexus's inventory places from infra-private with the private stacks'
+# networks, so the test reaches Apprise on a network an overlay adds. Placed
+# beside the stack's compose file and listed in COMPOSE_FILE, as on Nexus.
+services:
+  apprise:
+    networks:
+      apprise-example: {}
+
+networks:
+  apprise-example:
+    name: apprise-example
+    internal: true
