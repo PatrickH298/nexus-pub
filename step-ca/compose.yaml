@@ -12,7 +12,7 @@
 
 services:
   step-ca:
-    image: ghcr.io/patrickh298/step-ca-uid:0.30.2@sha256:2c6f04358136ff19eace14be9b1a51c372b04b7d98eccce16f897452455c5ea5
+    image: ghcr.io/patrickh298/step-ca-uid:0.30.2@sha256:90353bba33658580fa39f483d33914b0721129c40447ebcbb4d3bf74a9fddb93
     restart: unless-stopped
     # A uid and gid of its own, not the image's step user (1000), which other
     # images share: it holds the CA's keys.
