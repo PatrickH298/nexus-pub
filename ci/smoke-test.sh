@@ -34,7 +34,7 @@ prefix=smoke
 work=$(mktemp -d)
 failures=0
 marker=/mnt/nvmepool/.nexus-pub-smoke-test
-curl_image=curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+curl_image=curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
 if [ -n "${DOCKERHUB_MIRROR:-}" ]; then curl_image=$DOCKERHUB_MIRROR/curlimages/curl@${curl_image##*@}; fi
 sudo=()
 if [ "$(id -u)" != 0 ]; then sudo=(sudo); fi
