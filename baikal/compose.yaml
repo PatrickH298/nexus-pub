@@ -6,7 +6,7 @@
 
 services:
   baikal:
-    image: ghcr.io/aalmenar/baikal:latest@sha256:4ff2a359071566ae54966ba72ca45da792c6cb8bc73121f584d2118f1de0210d
+    image: ghcr.io/aalmenar/baikal:latest@sha256:ddb71de7574a813a5358bd91d0e2c26acda9850a86f51bcfcdfd014bd84e3eba
     restart: unless-stopped
     labels:
       - traefik.enable=true
