@@ -10,7 +10,7 @@
 
 services:
   minecraft:
-    image: itzg/minecraft-server:latest@sha256:9bbee43a27ee44b771d02958e5b759cc28efe59b8b6190be43b8ef0430ef625f
+    image: itzg/minecraft-server:latest@sha256:718d0640fe134bd412a8accbe3fc6dfa5e296655e7fda2694d635d7f7a51c5df
     restart: unless-stopped
     # The server console, for `docker attach`.
     tty: true
