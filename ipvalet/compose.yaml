@@ -78,7 +78,7 @@ services:
       - dashboard-certs:/certs:ro
 
   unifi:
-    image: ghcr.io/patrickh298/ip-valet-unifi:main@sha256:3952c120e6c1786090d3be2133f6074787fa7949d966aa972bd26ee409566b99
+    image: ghcr.io/patrickh298/ip-valet-unifi:main@sha256:fdf65ae952706d6840440b1a5981dc232dfb217aaa178764c9d97644dc6ae0ca
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
