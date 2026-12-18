@@ -2,10 +2,12 @@
 # and Postgres; hardware acceleration from hwaccel.*.yml beside this file
 # (Immich's own files: Quick Sync for transcoding, OpenVINO for inference).
 #
-# State: the database, the model cache and the server's cache on the
-# stack's dataset, nvmepool/encrypted-parent/docker-volumes/immich; the
-# library on its own dataset with an off-site copy,
-# hddpool/encrypted-parent/group-replicated/immich.
+# State: the database and the model cache on the stack's dataset,
+# nvmepool/encrypted-parent/docker-volumes/immich; the library on its own
+# dataset with an off-site copy, hddpool/encrypted-parent/group-replicated/immich.
+# The server's cache is on the scratch disk, /mnt/scratch/immich/cache: it
+# holds only what Immich downloads again, so it needs no snapshot or backup.
+# If the scratch disk is not mounted, the stack stays down.
 #
 # The database password comes from the vault: /srv/secrets/immich.env, with
 # DB_PASSWORD and POSTGRES_PASSWORD, written by infra-ansible. It must keep
@@ -57,7 +59,13 @@ services:
     volumes:
       - immich-data:/data
       # Downloaded data, such as reverse geocoding; fetched again if lost.
-      - server-cache:/cache
+      # The long syntax never creates a missing path: with the scratch disk
+      # unmounted, the server does not start rather than fill the root disk.
+      - type: bind
+        source: /mnt/scratch/immich/cache
+        target: /cache
+        bind:
+          create_host_path: false
       - /etc/localtime:/etc/localtime:ro
 
   immich-machine-learning:
@@ -122,12 +130,6 @@ volumes:
       type: none
       o: bind
       device: /mnt/nvmepool/encrypted-parent/docker-volumes/immich/cache
-  server-cache:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: /mnt/nvmepool/encrypted-parent/docker-volumes/immich/server-cache
   # The library: the whole group-replicated/immich dataset.
   immich-data:
     driver: local
