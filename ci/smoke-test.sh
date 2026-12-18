@@ -416,12 +416,12 @@ specific_checks() { # <stack>
       if [ "$code" = 200 ]; then ok "uptime-kuma: lists containers through dockerproxy-kuma"
       else fail "uptime-kuma: dockerproxy-kuma answered '$code'"; fi ;;
     immich)
-      # The -upgrade image took Postgres 14 to 19 in place: 19 in data/19,
-      # 14 kept in data/14.bak, vchord still there for Immich.
+      # The -upgrade image took Postgres 14 to 19 in place: 19 in 19/docker,
+      # 14 kept in 14.bak, vchord still there for Immich.
       local pgdata=/mnt/nvmepool/encrypted-parent/docker-volumes/immich/postgress version vchord
-      version=$("${sudo[@]}" cat "$pgdata/19/PG_VERSION" "$pgdata/14.bak/PG_VERSION" 2>/dev/null | paste -sd' ' || true)
+      version=$("${sudo[@]}" cat "$pgdata/19/docker/PG_VERSION" "$pgdata/14.bak/PG_VERSION" 2>/dev/null | paste -sd' ' || true)
       if [ "$version" = "19 14" ]; then ok "immich: the database was upgraded from 14 to 19 in place, 14 kept in 14.bak"
-      else fail "immich: expected 19 in postgress/19 and 14 in postgress/14.bak, found '$version'"; fi
+      else fail "immich: expected 19 in postgress/19/docker and 14 in postgress/14.bak, found '$version'"; fi
       vchord=$(compose immich exec -T database psql -U postgres -d immich -tAc \
         "SELECT current_setting('server_version_num')::int / 10000 || ' ' || extversion FROM pg_extension WHERE extname = 'vchord'" || true)
       if [[ $vchord == "19 "* ]]; then ok "immich: Postgres 19 runs, with vchord ${vchord#19 }"
