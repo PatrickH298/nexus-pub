@@ -150,7 +150,9 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
     z.writestr("001.png", png)' "$work/ci-book.cbz"
       "${sudo[@]}" install -m 0644 "$work/ci-book.cbz" "$book" ;;
     immich)
-      secret /srv/secrets/immich.env root:root 0600 $'DB_PASSWORD=ci-immich\nPOSTGRES_PASSWORD=ci-immich\n' ;;
+      secret /srv/secrets/immich.env root:root 0600 $'DB_PASSWORD=ci-immich\nPOSTGRES_PASSWORD=ci-immich\n'
+      # The server's cache, on the scratch disk as on Nexus.
+      "${sudo[@]}" mkdir -p /mnt/scratch/immich/cache ;;
     renovate)
       # A repository on the Forgejo the forgejo stack runs, for Renovate to
       # update: an owner, the bot as a collaborator with write access (as on
