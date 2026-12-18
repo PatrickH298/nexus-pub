@@ -19,8 +19,8 @@
 # The database image is Immich's own build of Postgres 19; its major version
 # only changes with Immich's instructions. A major upgrade runs once, in
 # place, from that image's -upgrade variant: the cluster moved from the
-# volume's root (Postgres 14) to postgress/19/docker, and the old one is kept
-# in postgress/14.bak until deleted by hand.
+# volume's root (Postgres 14) to postgress/19, and the old one is kept in
+# postgress/14.bak until deleted by hand.
 
 services:
   immich-server:
@@ -121,10 +121,15 @@ services:
     networks:
       - immich
     volumes:
-      # Postgres 18 and later's layout: the volume at /var/lib/postgresql,
-      # the image's VOLUME (mounted at the old data/, that VOLUME would be an
-      # anonymous volume beside it), and the cluster in 19/docker inside it.
-      - immich-postgress:/var/lib/postgresql
+      # Still the pre-18 mount point, as Immich's compose file has it: the
+      # image keeps Postgres 18 and later in a folder named for the major
+      # version inside it (data/19). The -upgrade image Immich names only
+      # finds a cluster to upgrade there.
+      - immich-postgress:/var/lib/postgresql/data
+      # The image's VOLUME, /var/lib/postgresql, holds nothing but the mount
+      # above: a tmpfs rather than a new, empty anonymous volume each start.
+      - type: tmpfs
+        target: /var/lib/postgresql
 
 volumes:
   immich-postgress:
