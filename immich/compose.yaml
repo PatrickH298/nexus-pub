@@ -16,8 +16,11 @@
 # The server and machine learning images move together: one version, one
 # pull request. Machine learning runs the -openvino image: OpenVINO on the
 # Intel GPU needs both that image and hwaccel.ml.yml's openvino service.
-# The database image is Immich's own build of Postgres 14; its major version
-# only changes with Immich's instructions.
+# The database image is Immich's own build of Postgres 19; its major version
+# only changes with Immich's instructions. A major upgrade runs once, in
+# place, from that image's -upgrade variant: the cluster moved from the
+# volume's root (Postgres 14) to postgress/19, and the old one is kept in
+# postgress/14.bak until deleted by hand.
 
 services:
   immich-server:
@@ -101,7 +104,10 @@ services:
       - immich
 
   database:
-    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    # The -upgrade variant: on start it upgrades the Postgres 14 cluster to
+    # 19 with pg_upgrade, then runs it. The next change switches to the same
+    # tag without -upgrade. The digest Immich's v4 migration names.
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade@sha256:0ea64a51f0357fe92ddcc1883c5a84787de27624000d0557c781bff3fad46e1e
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
@@ -115,6 +121,8 @@ services:
     networks:
       - immich
     volumes:
+      # Still the pre-18 mount point: the image keeps Postgres 18 and later in
+      # a folder named for the major version inside it (data/19).
       - immich-postgress:/var/lib/postgresql/data
 
 volumes:
