@@ -36,6 +36,10 @@ failures=0
 marker=/mnt/nvmepool/.nexus-pub-smoke-test
 curl_image=curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
 if [ -n "${DOCKERHUB_MIRROR:-}" ]; then curl_image=$DOCKERHUB_MIRROR/curlimages/curl@${curl_image##*@}; fi
+# The database image Immich ran before Postgres 19: the immich stack's
+# database starts from a cluster it made, as on Nexus, so the -upgrade image
+# has to upgrade it in place. Goes once Nexus runs 19.
+immich_pg14_image=ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
 sudo=()
 if [ "$(id -u)" != 0 ]; then sudo=(sudo); fi
 
@@ -152,7 +156,25 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
     immich)
       secret /srv/secrets/immich.env root:root 0600 $'DB_PASSWORD=ci-immich\nPOSTGRES_PASSWORD=ci-immich\n'
       # The server's cache, on the scratch disk as on Nexus.
-      "${sudo[@]}" mkdir -p /mnt/scratch/immich/cache ;;
+      "${sudo[@]}" mkdir -p /mnt/scratch/immich/cache
+      # A Postgres 14 cluster with vchord in the database's directory, as on
+      # Nexus before the upgrade.
+      local pgdata=/mnt/nvmepool/encrypted-parent/docker-volumes/immich/postgress pg14 i
+      "${sudo[@]}" mkdir -p "$pgdata"
+      for i in 1 2 3 4; do docker pull --quiet "$immich_pg14_image" >/dev/null && break; sleep $((i * 30)); done
+      pg14=$(docker run -d -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=ci-immich -e POSTGRES_DB=immich \
+        -e POSTGRES_INITDB_ARGS=--data-checksums -v "$pgdata:/var/lib/postgresql/data" "$immich_pg14_image")
+      # The entrypoint's first server is only for initdb's scripts: wait for
+      # the real one, which listens on TCP.
+      for i in $(seq 1 60); do
+        docker exec -e PGPASSWORD=ci-immich "$pg14" psql -h 127.0.0.1 -U postgres -d immich -qc 'CREATE EXTENSION IF NOT EXISTS vchord CASCADE' \
+          >/dev/null 2>&1 && break
+        sleep 2
+      done
+      docker exec -e PGPASSWORD=ci-immich "$pg14" psql -h 127.0.0.1 -U postgres -d immich -tAc 'SHOW server_version_num' | grep -q '^14' \
+        || fail "immich: could not make the Postgres 14 cluster to upgrade"
+      docker stop --timeout 60 "$pg14" >/dev/null
+      docker rm "$pg14" >/dev/null ;;
     renovate)
       # A repository on the Forgejo the forgejo stack runs, for Renovate to
       # update: an owner, the bot as a collaborator with write access (as on
@@ -393,6 +415,17 @@ specific_checks() { # <stack>
       code=$(compose uptime-kuma exec -T uptime-kuma curl -sS -o /dev/null -w '%{http_code}' --max-time 10 http://dockerproxy-kuma:2375/v1.43/containers/json || true)
       if [ "$code" = 200 ]; then ok "uptime-kuma: lists containers through dockerproxy-kuma"
       else fail "uptime-kuma: dockerproxy-kuma answered '$code'"; fi ;;
+    immich)
+      # The -upgrade image took Postgres 14 to 19 in place: 19 in data/19,
+      # 14 kept in data/14.bak, vchord still there for Immich.
+      local pgdata=/mnt/nvmepool/encrypted-parent/docker-volumes/immich/postgress version vchord
+      version=$("${sudo[@]}" cat "$pgdata/19/PG_VERSION" "$pgdata/14.bak/PG_VERSION" 2>/dev/null | paste -sd' ' || true)
+      if [ "$version" = "19 14" ]; then ok "immich: the database was upgraded from 14 to 19 in place, 14 kept in 14.bak"
+      else fail "immich: expected 19 in postgress/19 and 14 in postgress/14.bak, found '$version'"; fi
+      vchord=$(compose immich exec -T database psql -U postgres -d immich -tAc \
+        "SELECT current_setting('server_version_num')::int / 10000 || ' ' || extversion FROM pg_extension WHERE extname = 'vchord'" || true)
+      if [[ $vchord == "19 "* ]]; then ok "immich: Postgres 19 runs, with vchord ${vchord#19 }"
+      else fail "immich: expected Postgres 19 with vchord, got '$vchord'"; fi ;;
     beszel)
       if compose beszel exec -T beszel-agent test -S /beszel_socket/beszel.sock; then ok "beszel: the agent listens on the shared socket"
       else fail "beszel: no agent socket"; fi ;;
