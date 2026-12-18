@@ -104,10 +104,9 @@ services:
       - immich
 
   database:
-    # The -upgrade variant: on start it upgrades the Postgres 14 cluster to
-    # 19 with pg_upgrade, then runs it. The next change switches to the same
-    # tag without -upgrade. The digest Immich's v4 migration names.
-    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade@sha256:0ea64a51f0357fe92ddcc1883c5a84787de27624000d0557c781bff3fad46e1e
+    # The digest Immich v4.0.0's compose file names. This image never upgrades
+    # a cluster: a new major version takes its -upgrade variant first.
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:863f1c5e9c787db7f8f3e3317eec2207d64d56e4798ef66b5cc7462f11e5cef4
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
@@ -123,8 +122,7 @@ services:
     volumes:
       # Still the pre-18 mount point, as Immich's compose file has it: the
       # image keeps Postgres 18 and later in a folder named for the major
-      # version inside it (data/19). The -upgrade image Immich names only
-      # finds a cluster to upgrade there.
+      # version inside it (data/19).
       - immich-postgress:/var/lib/postgresql/data
       # The image's VOLUME, /var/lib/postgresql, holds nothing but the mount
       # above: a tmpfs rather than a new, empty anonymous volume each start.
