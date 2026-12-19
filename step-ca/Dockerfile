@@ -6,7 +6,7 @@
 # .github/workflows/step-ca-image.yml builds it on every pull request and
 # publishes it, tagged with step-ca's version, when this file changes on main.
 # Renovate proposes new step-ca releases here.
-FROM smallstep/step-ca:0.30.2@sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270
+FROM smallstep/step-ca:0.31.0@sha256:6ff9152b060fda4002b866be24f483d2ec306e73ddcf5be7a6b0dea0c4da296a
 USER root
 RUN cp /usr/local/bin/step-ca /tmp/s && mv -f /tmp/s /usr/local/bin/step-ca \
  && chmod 0755 /usr/local/bin/step-ca
