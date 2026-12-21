@@ -19,7 +19,7 @@
 
 services:
   renovate:
-    image: ghcr.io/renovatebot/renovate:45.3.2@sha256:d0358088501c7665688673c8932474b02517941703a16e970e8b4fcf235299cb
+    image: ghcr.io/renovatebot/renovate:45.44.5@sha256:cd8c4b60e1fd612ad9d571919d31b55c8c628c1535fb3bd3801a8a105cf25d51
     restart: unless-stopped
     # Renovate does one pass and exits: run.sh runs it every RUN_EVERY_SECONDS.
     # Docker's init passes SIGTERM on to it.
