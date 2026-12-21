@@ -12,8 +12,7 @@
 #  - no anonymous volume, which each daily run would start empty;
 #  - Traefik can reach each routed service over its network;
 #  - what the stack is for (below), then a stop within 120 s of SIGTERM.
-# A stack that needs another running (Renovate needs Forgejo) gets it started
-# first.
+# A stack that needs another running (listed in needs) gets it started first.
 #
 # It writes under /mnt and /srv/secrets, the paths Nexus uses, so run it on a
 # disposable machine only (CI's runners). It refuses where /mnt/nvmepool
@@ -58,14 +57,12 @@ declare -A dir_owner=(
 )
 
 # Seconds `up --wait` may take, as the inventory's wait_timeout.
-declare -A wait_timeout=([immich]=900 [paperless]=900 [ha]=600 [minecraft]=900 [forgejo]=600)
+declare -A wait_timeout=([immich]=900 [paperless]=900 [ha]=600 [minecraft]=900)
 
 # Stacks another stack needs running first: its network, its API. Started
 # before it, without checks of their own.
-declare -A needs=([renovate]=forgejo)
-
-# The scopes of the Renovate bot's Forgejo token, as README.md gives them.
-renovate_scopes=write:repository,write:issue,read:user,read:organization,read:misc
+# None today.
+declare -A needs=()
 
 ok()   { printf 'ok:   %s\n' "$*"; }
 fail() { printf 'FAIL: %s\n' "$*"; failures=$((failures + 1)); }
@@ -153,30 +150,6 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
       secret /srv/secrets/immich.env root:root 0600 $'DB_PASSWORD=ci-immich\nPOSTGRES_PASSWORD=ci-immich\n'
       # The server's cache, on the scratch disk as on Nexus.
       "${sudo[@]}" mkdir -p /mnt/scratch/immich/cache ;;
-    renovate)
-      # A repository on the Forgejo the forgejo stack runs, for Renovate to
-      # update: an owner, the bot as a collaborator with write access (as on
-      # Nexus), the bot's token with README.md's scopes, and an old image;
-      # and an image on a private address no host rule names.
-      local admin=(compose forgejo exec -T -u git server forgejo admin user) owner_token bot_token
-      "${admin[@]}" create --username ci-owner --password ci-Password-1 --email ci-owner@example.com \
-        --admin --must-change-password=false >/dev/null
-      "${admin[@]}" create --username renovate-bot --password ci-Password-1 --email renovate-bot@example.com \
-        --must-change-password=false >/dev/null
-      owner_token=$("${admin[@]}" generate-access-token --username ci-owner --token-name ci --scopes all --raw)
-      bot_token=$("${admin[@]}" generate-access-token --username renovate-bot --token-name renovate \
-        --scopes "$renovate_scopes" --raw)
-      forgejo_api() { docker run --rm --network forgejo-apps "$curl_image" -fsS -H "Authorization: token $owner_token" \
-        -H 'Content-Type: application/json' "$@"; }
-      put_file() { forgejo_api -d "{\"message\": \"ci\", \"content\": \"$(printf '%s' "$2" | base64 -w0)\"}" \
-        "http://forgejo:3000/api/v1/repos/ci-owner/ci-test/contents/$1" >/dev/null; }
-      forgejo_api -d '{"name": "ci-test", "auto_init": true, "default_branch": "main"}' \
-        http://forgejo:3000/api/v1/user/repos >/dev/null
-      forgejo_api -X PUT -d '{"permission": "write"}' \
-        http://forgejo:3000/api/v1/repos/ci-owner/ci-test/collaborators/renovate-bot >/dev/null
-      put_file renovate.json '{"extends": ["config:recommended"]}'
-      put_file compose.yaml $'services:\n  app:\n    image: busybox:1.36.0\n  lan:\n    image: 10.255.255.1:5000/ci/lan:1.0.0\n'
-      secret /srv/secrets/renovate.env root:root 0600 "RENOVATE_TOKEN=$bot_token"$'\n' ;;
     paperless)
       secret /srv/secrets/paperless.env root:root 0600 $'PAPERLESS_SECRET_KEY=ci-secret-key\nPAPERLESS_DBPASS=ci-paperless\n'
       secret /srv/secrets/paperless-db.env root:root 0600 $'POSTGRES_PASSWORD=ci-paperless\n' ;;
@@ -311,7 +284,7 @@ specific_checks() { # <stack>
       # Komga, as its own uid, writes its database to the data directory (an
       # admin account is created), and reads the manga library: a scan finds
       # the book place() put there.
-      local ip books=0 i
+      local ip books=0
       ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "traefik-komga").IPAddress}}' "$(compose komga ps -q komga)")
       komga_api() { docker run --rm --network traefik-komga "$curl_image" -fsS --max-time 15 "$@"; }
       if komga_api -o /dev/null -X POST -H 'X-Komga-Email: ci@example.com' -H 'X-Komga-Password: ci-Password-1' \
@@ -319,7 +292,7 @@ specific_checks() { # <stack>
       else fail "komga: claiming the server failed"; fi
       komga_api -o /dev/null -u ci@example.com:ci-Password-1 -H 'Content-Type: application/json' \
         -d '{"name": "manga", "root": "/volumes/manga"}' "http://$ip:25600/api/v1/libraries" || true
-      for i in $(seq 1 30); do
+      for _ in $(seq 1 30); do
         books=$(komga_api -u ci@example.com:ci-Password-1 "http://$ip:25600/api/v1/books?size=1" | jq -r '.totalElements' || true)
         [ "$books" = 1 ] && break
         sleep 2
@@ -407,38 +380,6 @@ specific_checks() { # <stack>
     beszel)
       if compose beszel exec -T beszel-agent test -S /beszel_socket/beszel.sock; then ok "beszel: the agent listens on the shared socket"
       else fail "beszel: no agent socket"; fi ;;
-    forgejo)
-      # Renovate's way in: the API as "forgejo" on forgejo-apps.
-      code=$(docker run --rm --network forgejo-apps "$curl_image" -sS -o /dev/null -w '%{http_code}' --max-time 10 http://forgejo:3000/api/v1/version || true)
-      if [ "$code" = 200 ]; then ok "forgejo: the API answers as \"forgejo\" on forgejo-apps"
-      else fail "forgejo: the API as \"forgejo\" on forgejo-apps answered '$code'"; fi
-      # The data belongs to the git user, 20728, as on Nexus before infra-ansible.
-      local owner
-      owner=$(compose forgejo exec -T server stat -c %u /data/gitea || true)
-      if [ "$owner" = 20728 ]; then ok "forgejo: its data belongs to uid 20728"
-      else fail "forgejo: its data belongs to uid '$owner', not 20728"; fi ;;
-    renovate)
-      # A pass finds the repository it can write to, reads its renovate.json,
-      # and opens a pull request for the old image: the token's scopes, the
-      # network and git over the endpoint all work.
-      local prs found=no i
-      for i in $(seq 1 60); do
-        prs=$(docker run --rm --network forgejo-apps "$curl_image" -fsS --max-time 10 \
-          'http://forgejo:3000/api/v1/repos/ci-owner/ci-test/pulls?state=open' || true)
-        if jq -e '[.[] | select(.user.login == "renovate-bot" and (.head.ref | startswith("renovate/")))] | length > 0' \
-             <<<"$prs" >/dev/null 2>&1; then found=yes; break; fi
-        sleep 5
-      done
-      if [ "$found" = yes ]; then ok "renovate: opened a pull request in a Forgejo repository it can write to"
-      else fail "renovate: no pull request after $((i * 5)) s"; compose renovate logs --no-color --tail 30 || true; fi
-      # The image on 10.255.255.1 is refused, not looked up with a warning
-      # (internalHostAccess=block): a repository cannot point Renovate at
-      # the LAN.
-      local logs
-      logs=$(compose renovate logs --no-color 2>&1 || true)
-      if grep -qF 'Blocked HTTP request to an internal host' <<<"$logs" && ! grep -qF 'would refuse' <<<"$logs"; then
-        ok "renovate: refuses a request to a private address no host rule names"
-      else fail "renovate: a request to a private address was not refused"; fi ;;
   esac
 }
 

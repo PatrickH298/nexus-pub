@@ -43,8 +43,8 @@ Nexus's private stacks live in infra-private: never name them here.
   to run as 1000, many images' default user. Uptime Kuma keeps its image's: its embedded MariaDB runs as
   1000, which Uptime Kuma fixes.
 - **Names other containers use are an interface.** The aliases `alert`,
-  `dockerproxy-kuma`, `authentik-proxy-outpost` and `forgejo`; the networks
-  `alert-apps`, `forgejo-apps` and `traefik-<app>`. Traefik's networks are
+  `dockerproxy-kuma` and `authentik-proxy-outpost`; the networks
+  `alert-apps` and `traefik-<app>`. Traefik's networks are
   created by Nexus's networks file in infra-ansible
   (`files/nexus/traefik/compose.override.yaml`): a stack declares its network
   external, by that name, and repeats the name in `traefik.docker.network`.
@@ -85,7 +85,7 @@ python3 -m venv /tmp/lint && /tmp/lint/bin/pip install --require-hashes -r ci/re
 ```
 
 ```bash
-PATH=/tmp/lint/bin:$PATH sh -c 'yamllint --strict . && shellcheck ci/*.sh renovate/run.sh && actionlint && zizmor --persona regular .github/workflows'
+PATH=/tmp/lint/bin:$PATH sh -c 'yamllint --strict . && shellcheck ci/*.sh && actionlint && zizmor --persona regular .github/workflows'
 ```
 
 Static compose checks (seconds, starts nothing):

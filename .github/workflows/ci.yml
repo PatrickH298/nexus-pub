@@ -41,7 +41,7 @@ jobs:
         run: yamllint --strict .
 
       - name: shellcheck
-        run: shellcheck ci/*.sh renovate/run.sh
+        run: shellcheck ci/*.sh
 
       - name: actionlint
         run: actionlint
@@ -71,8 +71,7 @@ jobs:
       - name: Run ci/check-compose.sh
         run: ci/check-compose.sh
 
-  # One job per stack, side by side: each pulls only its own images. Renovate's
-  # starts Forgejo first, for a repository to update.
+  # One job per stack, side by side: each pulls only its own images.
   # authentik-proxy-outpost, cloudflareddns and ipvalet are left out: they
   # need authentik, Cloudflare or ip-valet's API (ci/smoke-test.sh).
   smoke-stack:
@@ -90,14 +89,12 @@ jobs:
           - baikal
           - beszel
           - bytedav
-          - forgejo
           - ha
           - immich
           - komga
           - librespeed
           - minecraft
           - paperless
-          - renovate
           - step-ca
           - suwayomi
           - syncthing
